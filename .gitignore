@@ -1,2 +1,6 @@
 site/data/prices/
+site/data/hist/
+site/data/items.json
+site/data/watch.json
+state/
 __pycache__/

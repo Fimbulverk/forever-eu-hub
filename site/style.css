@@ -140,6 +140,16 @@ input.qty { width: 64px; text-align: right; padding: 4px 6px; min-height: 28px; 
 tr.group > td { background: var(--surface-2); font: 600 13px var(--sans); color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; font-size: 11px; }
 tr.total > td { font-weight: 600; background: var(--surface-2); }
 
+.chart { margin: 16px 0 0; max-width: 560px; }
+.chart svg { width: 100%; height: auto; display: block; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .dot { fill: var(--accent); }
+.chart .grid { stroke: var(--border); stroke-dasharray: 3 4; }
+.chart text { fill: var(--muted); font: 10px var(--sans); }
+.chart figcaption { color: var(--muted); font-size: 12px; margin-top: 6px; }
+code { font: 12px ui-monospace, "Cascadia Mono", Consolas, monospace; background: var(--surface-2); padding: 1px 5px; border-radius: 2px; }
+h3 + .lede { margin-bottom: 12px; }
+
 .foot { border-top: 1px solid var(--border); padding: 20px clamp(16px, 4vw, 48px) 32px; color: var(--muted); font-size: 12px; }
 .foot p { margin: 0 0 6px; max-width: 110ch; }
 

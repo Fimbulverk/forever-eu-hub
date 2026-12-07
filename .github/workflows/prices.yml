@@ -1,13 +1,13 @@
 name: Update prices and publish
 on:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "7,37 * * * *"
   workflow_dispatch:
   push:
     branches: [main]
     paths: ["site/**", "scripts/**", "data/**", ".github/workflows/prices.yml"]
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 concurrency:
@@ -16,7 +16,7 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -25,13 +25,66 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Restore the previous scan and price history
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: state-
+      - name: Fall back to the daily backup
+        run: |
+          if [ ! -d state/hist ]; then
+            mkdir -p state
+            if git fetch --depth 1 origin data 2>/dev/null; then
+              git archive FETCH_HEAD | tar -x -C state
+              echo "restored history from the data branch"
+            else
+              echo "no backup yet: starting a new history"
+            fi
+          fi
+          rm -f state/changed state/backup_needed
       - name: Fetch EU auction houses
         run: python scripts/fetch_prices.py
         env:
+          STATE_DIR: state
           BLIZZARD_CLIENT_ID: ${{ secrets.BLIZZARD_CLIENT_ID }}
           BLIZZARD_CLIENT_SECRET: ${{ secrets.BLIZZARD_CLIENT_SECRET }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+      - name: Back up the history to the data branch (once a day)
+        if: hashFiles('state/backup_needed') != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tmp=$(mktemp -d)
+          cp -r state/hist "$tmp"/
+          cp state/names.json state/alerts.json "$tmp"/ 2>/dev/null || true
+          cd "$tmp"
+          git init -q -b data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Price history backup"
+          git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data
+      - name: Check for a new scan
+        id: state
+        run: |
+          if [ -f state/changed ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+          rm -f state/changed state/backup_needed
+      - name: Save the scan and price history
+        if: steps.state.outputs.changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: state
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
       - id: deploy
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - name: Wait before a second try
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 45
+      - name: Deploy (second try)
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4

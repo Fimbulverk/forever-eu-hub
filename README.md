@@ -6,13 +6,18 @@ Live site: https://fimbulverk.github.io/forever-eu-hub/
 - **Crafting prices:** craft cost against the auction house price for every recipe, with a shopping list.
 - **Crates & Writs:** the cheapest fill for each Waylaid Crate, cost per Merchant's Favor, and cost per reputation for each Craftsman's Writ.
 - **Raid consumables:** what a raid night costs at today's prices.
+- **Deals:** listings under their usual price, price gaps between a faction house and Blackwater, gear worth more disenchanted, and items that sell to a vendor for more.
+- **Watchlist:** a Discord message when an item drops below your price (`data/watchlist.json`, secret `DISCORD_WEBHOOK_URL`).
+
+Every item has a daily price history and an estimate of how many sell per day.
 
 ## How it works
 
 | Part | What it does |
 | --- | --- |
-| `.github/workflows/prices.yml` | Runs every hour: fetches every EU auction house and publishes the site to GitHub Pages. |
-| `scripts/fetch_prices.py` | Reads Blizzard's Game Data API (`dynamic-forever-eu`, `/data/wow/ruleset/{id}/auctions/{house}` and `/commodities`) and writes one small price file per house. |
+| `.github/workflows/prices.yml` | Runs twice an hour (Blizzard refreshes the data hourly): fetches every EU auction house and publishes the site to GitHub Pages. |
+| `scripts/fetch_prices.py` | Reads Blizzard's Game Data API (`dynamic-forever-eu`, `/data/wow/ruleset/{id}/auctions/{house}` and `/commodities`), compares each scan with the previous one, keeps 60 days of daily history, and writes the price, history and item files. |
+| State | The previous scan and the history live in the Actions cache between runs and are backed up once a day to the `data` branch. |
 | `scripts/build_gamedata.py` | Builds `site/data/gamedata.json` (recipes, item names, icons) from the game's client tables on wago.tools. Run it after a game patch. |
 | `data/` | Auction house list, crates, writs, vendor prices and the consumables list. |
 | `site/` | The static site (plain HTML, CSS and JavaScript, no build step). |

@@ -49,6 +49,18 @@ def main():
     names = {int(r["ID"]): r["Display_lang"] for r in T["ItemSparse"]}
     sparse = {int(r["ID"]): r for r in T["ItemSparse"]}
     icons = {int(r["ID"]): int(r["IconFileDataID"] or 0) for r in T["Item"]}
+    # every item the client knows, for naming auction house items: [name, icon, quality, sell, ilvl, class, equippable]
+    itemdb = {}
+    for r in T["Item"]:
+        i = int(r["ID"])
+        sp = sparse.get(i)
+        equip = int(r["InventoryType"] or 0) not in (0, 18, 24, 27)
+        itemdb[i] = [
+            sp["Display_lang"] if sp else "", int(r["IconFileDataID"] or 0),
+            int(sp["OverallQualityID"]) if sp else 1, int(sp["SellPrice"]) if sp else 0,
+            int(sp["ItemLevel"]) if sp else 0, int(r["ClassID"] or 0), 1 if equip else 0,
+        ]
+    json.dump(itemdb, open(os.path.join(STATIC, "itemdb.json"), "w", encoding="utf-8"), separators=(",", ":"), ensure_ascii=False)
     spell_names = {int(r["ID"]): r["Name_lang"] for r in T["SpellName"]}
     reagents = {}
     for r in T["SpellReagents"]:
@@ -106,6 +118,7 @@ def main():
         used.update(i for _, i in c["f"])
     for w in writs:
         used.update([w["id"], w["item"]])
+    used.update(load("disenchant.json", {}).get("mats", []))
     for g in consumables["groups"]:
         used.update(g["items"])
     used.update(vendor)
@@ -113,16 +126,12 @@ def main():
     items = {}
     for i in sorted(used):
         sp = sparse.get(i)
-        items[i] = [
-            names.get(i) or f"Item {i}",
-            icons.get(i, 0),
-            int(sp["OverallQualityID"]) if sp else 1,
-            int(sp["SellPrice"]) if sp else 0,
-        ]
+        row = itemdb.get(i) or ["", 0, 1, 0, 0, 0, 0]
+        items[i] = [names.get(i) or f"Item {i}", icons.get(i, 0), row[2], row[3], row[4], row[5], row[6]]
     recipes.sort(key=lambda x: (x["p"], x["y"], x["n"]))
     out = {
         "build": build, "profs": PROFS, "items": items, "recipes": recipes, "vendor": vendor,
-        "crates": crates, "writs": writs, "consumables": consumables,
+        "crates": crates, "writs": writs, "consumables": consumables, "disenchant": load("disenchant.json", {}),
     }
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     json.dump(out, open(OUT, "w", encoding="utf-8"), separators=(",", ":"), ensure_ascii=False)

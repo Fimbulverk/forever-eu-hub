@@ -52,6 +52,11 @@
   let G = null;            // game data
   let H = null;            // houses index
   let P = {};              // prices of the selected house: id -> [min, market, qty]
+  let D = {};              // deals of the selected house: id -> [units, cost]
+  let ITEMS = {};          // every item seen on an auction house
+  let WATCH = [];          // watchlist status from the last run
+  const HIST = {};         // house id -> history (undefined = not asked, null = failed)
+  const OTHER = {};        // house id -> prices, for comparing houses
   let priceError = null;
   const byOut = new Map(); // item id -> recipes that make it
   let memo = new Map();
@@ -63,7 +68,9 @@
     prof: store.get('prof', 0),
     q: '',
     priced: store.get('priced', true),
-    sort: { craft: ['y', 1], crates: ['perFav', 1], writs: ['perRep', 1] },
+    sort: { craft: ['y', 1], crates: ['perFav', 1], writs: ['perRep', 1], under: ['profit', -1], vend: ['profit', -1], de: ['profit', -1], gap: ['profit', -1] },
+    liquid: store.get('liquid', true),
+    minProfit: store.get('minProfit', 1000),
     limit: PAGE,
     open: null,
     crafts: 1,
@@ -73,9 +80,10 @@
     amounts: store.get('amounts', null),
   };
 
-  const itemName = id => (G.items[id] ? G.items[id][0] : `Item ${id}`);
+  const info = id => G.items[id] || ITEMS[id] || null;
+  const itemName = id => (info(id) ? info(id)[0] : `Item ${id}`);
   function itemHtml(id, count) {
-    const it = G.items[id] || [`Item ${id}`, 0, 1, 0];
+    const it = info(id) || [`Item ${id}`, 0, 1, 0];
     const img = it[1] ? `<img loading="lazy" alt="" onerror="this.style.visibility='hidden'" src="https://render.worldofwarcraft.com/forever-eu/icons/56/${it[1]}.jpg">` : '<img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">';
     return `<span class="item">${img}${count != null ? `<span class="x">${count}×</span>` : ''}<span class="q${it[2]}">${esc(it[0])}</span></span>`;
   }
@@ -83,6 +91,77 @@
   const ahMarket = id => (P[id] ? P[id][1] : null);
   const ahMin = id => (P[id] ? P[id][0] : null);
   const ahQty = id => (P[id] ? P[id][2] : 0);
+  const usual = id => (P[id] ? (P[id][4] || P[id][3]) : null);
+  const soldPerDay = id => (P[id] && P[id][5] >= 0 ? P[id][5] : null);
+  const fmtSold = v => v == null ? '<span class="muted">n/a</span>' : v >= 10 ? Math.round(v).toLocaleString('en-GB') : v.toFixed(1);
+  function moneyText(c) {
+    c = Math.round(c);
+    const g = Math.floor(c / 10000), sv = Math.floor((c % 10000) / 100), k = c % 100;
+    return (g ? `${g.toLocaleString('en-GB')}g ` : '') + (g || sv ? `${sv}s` : '') + (g ? '' : ` ${k}c`);
+  }
+
+  // expected value of disenchanting an item (Classic table), priced on the selected house
+  function deValue(id) {
+    const it = info(id), T = G.disenchant;
+    if (!it || !T || !T.green) return null;
+    const q = it[2], ilvl = it[4], cls = it[5];
+    if (!it[6] || q < 2 || q > 4 || ilvl < 5 || (cls !== 2 && cls !== 4)) return null;
+    const band = t => t.find(b => ilvl >= b[0] && ilvl <= b[1]);
+    let outs;
+    if (q === 2) {
+      const b = band(T.green);
+      if (!b) return null;
+      const weapon = cls === 2;
+      outs = [
+        { id: b[2][0], ch: weapon ? b[3][3] : b[2][3], lo: b[2][1], hi: b[2][2] },
+        { id: b[3][0], ch: weapon ? b[2][3] : b[3][3], lo: b[3][1], hi: b[3][2] },
+      ];
+      if (b[4]) outs.push({ id: b[4][0], ch: b[4][3], lo: b[4][1], hi: b[4][2] });
+    } else if (q === 3) {
+      const b = band(T.blue);
+      if (!b) return null;
+      outs = [{ id: b[2], ch: 1, lo: 1, hi: 1 }];
+    } else {
+      const b = band(T.epic);
+      if (!b) return null;
+      outs = [{ id: b[2], ch: 1, lo: b[3], hi: b[4] }];
+    }
+    let v = 0, missing = 0;
+    for (const o of outs) {
+      const price = ahMarket(o.id);
+      if (price == null) missing++; else v += price * o.ch * (o.lo + o.hi) / 2;
+    }
+    return { v, outs, missing };
+  }
+  function deHtml(id) {
+    const de = deValue(id);
+    if (!de) return '';
+    const parts = de.outs.map(o => `${esc(itemName(o.id))} ${Math.round(o.ch * 100)}% (${o.lo === o.hi ? o.lo : o.lo + '-' + o.hi})`).join(', ');
+    return `<p class="note">Disenchants into about ${money(de.v)}: ${parts}.${de.missing ? ' Some materials have no price.' : ''}</p>`;
+  }
+
+  // price chart from the daily history of the selected house
+  function chartHtml(id) {
+    const h = currentHouse();
+    if (!h) return '';
+    const hist = HIST[h.id];
+    if (hist === undefined) { loadHist(h.id); return '<p class="note">Loading price history…</p>'; }
+    if (!hist) return '<p class="note">Price history could not be loaded.</p>';
+    const series = (hist.m[id] || []).map((v, i) => ({ v, d: hist.days[i] })).filter(x => x.v);
+    if (series.length < 2) return '<p class="note">Price history started on 7 December 2026; a chart appears here once there are two days of data.</p>';
+    const W = 560, HT = 130, L = 8, R = 8, T = 10, B = 22;
+    const lo = Math.min(...series.map(x => x.v)), hi = Math.max(...series.map(x => x.v));
+    const x = i => L + (W - L - R) * i / (series.length - 1);
+    const y = v => hi === lo ? (T + (HT - B)) / 2 : T + (HT - B - T) * (1 - (v - lo) / (hi - lo));
+    const pts = series.map((s, i) => `${x(i).toFixed(1)},${y(s.v).toFixed(1)}`).join(' ');
+    const last = series[series.length - 1];
+    return `<figure class="chart"><svg viewBox="0 0 ${W} ${HT}" role="img" aria-label="Daily market price of ${esc(itemName(id))}, ${series.length} days, from ${moneyText(lo)} to ${moneyText(hi)}">
+      <line x1="${L}" x2="${W - R}" y1="${y(lo)}" y2="${y(lo)}" class="grid"/><line x1="${L}" x2="${W - R}" y1="${y(hi)}" y2="${y(hi)}" class="grid"/>
+      <polyline points="${pts}" class="line"/><circle cx="${x(series.length - 1)}" cy="${y(last.v)}" r="3" class="dot"/>
+      <text x="${L}" y="${HT - 6}">${series[0].d}</text><text x="${W - R}" y="${HT - 6}" text-anchor="end">${last.d}</text>
+      <text x="${L + 2}" y="${y(hi) - 3}">${moneyText(hi)}</text>${hi !== lo ? `<text x="${L + 2}" y="${y(lo) - 3}">${moneyText(lo)}</text>` : ''}
+    </svg><figcaption>Daily market price, ${series.length} days. Latest ${money(last.v)}.</figcaption></figure>`;
+  }
 
   function buy(id) {
     const v = G.vendor[id], a = ahMarket(id);
@@ -151,14 +230,14 @@
   }
   async function loadPrices() {
     const h = currentHouse();
-    P = {}; memo = new Map(); priceError = null;
+    P = {}; D = {}; memo = new Map(); priceError = null;
     const scan = $('#scan');
     if (!h) { priceError = 'No price data for this auction house yet.'; scan.textContent = 'No data'; render(); return; }
     scan.textContent = 'Loading prices…'; scan.classList.remove('stale');
     try {
       const d = await getJson(`data/prices/${h.id}.json`);
       if (currentHouse() !== h) return;
-      P = d.p;
+      P = d.p; D = d.d || {};
       const hours = (Date.now() / 1000 - d.t) / 3600;
       scan.textContent = `Prices from ${ago(d.t)}`;
       scan.title = `${Object.keys(P).length.toLocaleString('en-GB')} items, scanned ${new Date(d.t * 1000).toLocaleString()}`;
@@ -167,6 +246,20 @@
       priceError = 'Prices could not be loaded. Try again in a few minutes.';
       scan.textContent = 'Prices unavailable';
     }
+    render();
+  }
+  async function loadHist(id) {
+    HIST[id] = null;
+    try { HIST[id] = await getJson(`data/hist/${id}.json`); } catch (e) { /* stays null */ }
+    render();
+  }
+  function otherHouse() {
+    if (!H || state.faction === 'Blackwater') return null;
+    return H.houses.find(h => h.realm === state.realm && h.faction === 'Blackwater') || null;
+  }
+  async function loadOther(id) {
+    OTHER[id] = null;
+    try { OTHER[id] = (await getJson(`data/prices/${id}.json`)).p; } catch (e) { /* stays null */ }
     render();
   }
   function buildPickers() {
@@ -195,12 +288,14 @@
     }
     buildPickers();
     setTool(state.tool, true);
+    getJson('data/items.json').then(d => { ITEMS = d; render(); }).catch(() => {});
+    getJson('data/watch.json').then(d => { WATCH = d; render(); }).catch(() => {});
     await loadPrices();
   }
 
   // ---------- rendering ----------
   function setTool(t, quiet) {
-    if (!['craft', 'crates', 'consum'].includes(t)) t = 'craft';
+    if (!['craft', 'crates', 'consum', 'deals', 'watch'].includes(t)) t = 'craft';
     state.tool = t; state.open = null; state.limit = PAGE;
     store.set('tool', t);
     document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tool === t));
@@ -226,7 +321,8 @@
     const pos = keep && document.activeElement.selectionStart;
     const main = $('#main');
     const banner = priceError ? `<p class="state err">${esc(priceError)}</p>` : '';
-    main.innerHTML = banner + (state.tool === 'craft' ? viewCraft() : state.tool === 'crates' ? viewCrates() : viewConsum());
+    const views = { craft: viewCraft, crates: viewCrates, consum: viewConsum, deals: viewDeals, watch: viewWatch };
+    main.innerHTML = banner + views[state.tool]();
     if (keep && $('#' + keep)) {
       const el = $('#' + keep);
       el.focus();
@@ -247,7 +343,7 @@
       const min = r.o ? ahMin(r.o) : null;
       if (state.priced && (cost == null || (r.o && ah == null))) continue;
       rows.push({
-        r, rc, name: r.n, y: r.y, cost, ah,
+        r, rc, name: r.n, y: r.y, cost, ah, sold: r.o ? soldPerDay(r.o) : null,
         diff: cost != null && ah != null ? ah - cost : null,
         profit: cost != null && min != null ? min * (1 - AH_CUT) - cost : null,
       });
@@ -279,6 +375,7 @@
         <td class="num">${r.o ? money(x.ah) : '<span class="muted">n/a</span>'}</td>
         <td>${verdict}</td>
         <td class="num">${x.profit == null ? '<span class="muted">n/a</span>' : `<span class="${x.profit > 0 ? 'pos' : 'neg'}">${money(x.profit)}</span>`}</td>
+        <td class="num">${fmtSold(x.sold)}</td>
       </tr>${open ? craftDetail(x) : ''}`;
     }).join('');
     return `<h2>Crafting prices</h2>
@@ -291,10 +388,10 @@
       <div class="chips" role="group" aria-label="Profession">${chips}</div>
       <div class="bar"></div>
       ${rows.length ? `<div class="tablewrap"><table>
-        <thead><tr>${th('craft', 'name', 'Recipe')}${th('craft', 'y', 'Skill', 1)}${th('craft', 'cost', 'Craft cost', 1)}${th('craft', 'ah', 'AH price', 1)}${th('craft', 'diff', 'Cheaper to')}${th('craft', 'profit', 'Profit if sold', 1)}</tr></thead>
+        <thead><tr>${th('craft', 'name', 'Recipe')}${th('craft', 'y', 'Skill', 1)}${th('craft', 'cost', 'Craft cost', 1)}${th('craft', 'ah', 'AH price', 1)}${th('craft', 'diff', 'Cheaper to')}${th('craft', 'profit', 'Profit if sold', 1)}${th('craft', 'sold', 'Sold / day', 1)}</tr></thead>
         <tbody>${body}</tbody></table></div>
         ${rows.length > state.limit ? `<button class="btn more" id="more">Show ${Math.min(PAGE, rows.length - state.limit)} more of ${(rows.length - state.limit).toLocaleString('en-GB')}</button>` : ''}
-        <p class="note">Skill shows where the recipe turns yellow and grey. Prices are per item made. "AH price" is the market price; profit uses the lowest listing.</p>`
+        <p class="note">Skill shows where the recipe turns yellow and grey. Prices are per item made. "AH price" is the market price; profit uses the lowest listing. "Sold / day" counts listings that left the auction house early, so it includes cancelled ones: read it as an upper estimate.</p>`
         : `<p class="state">No recipes match. ${state.priced ? 'Untick "Only recipes with prices" to see recipes without auction data.' : 'Try a different search.'}</p>`}`;
   }
   function craftDetail(x) {
@@ -307,12 +404,13 @@
       <td class="num">${money(p.u && p.u.c * p.n * n)}</td></tr>`).join('');
     const made = r.q * n;
     const extra = r.o && P[r.o] ? `<p class="note">On the AH now: ${ahQty(r.o).toLocaleString('en-GB')} for sale, lowest ${money(ahMin(r.o))}, market ${money(ahMarket(r.o))}.</p>` : '';
-    return `<tr class="detail"><td colspan="6"><div class="detail-grid">
+    return `<tr class="detail"><td colspan="7"><div class="detail-grid">
       <div><table>
         <thead><tr><th>Material</th><th class="num">Need</th><th class="num">Each</th><th>Cheapest from</th><th class="num">Total</th></tr></thead>
         <tbody>${rowsHtml}<tr class="total"><td>${n} craft${n > 1 ? 's' : ''}, makes ${made.toLocaleString('en-GB')}</td><td></td><td></td><td></td><td class="num">${money(x.rc.cost == null ? null : x.rc.cost * n)}</td></tr></tbody>
       </table>${extra}
-      <p class="note">Materials tagged "craft" are cheaper to make yourself; the shopping list replaces them with their own materials.</p></div>
+      <p class="note">Materials tagged "craft" are cheaper to make yourself; the shopping list replaces them with their own materials.</p>
+      ${r.o ? deHtml(r.o) + chartHtml(r.o) : ''}</div>
       <div class="side">
         <label>Number of crafts <input type="number" id="crafts" min="1" max="10000" value="${n}"></label>
         <button class="btn primary" data-copy="auctionator">Copy Auctionator list</button>
@@ -444,6 +542,105 @@
       <p class="note">${esc(G.consumables.note || '')} The shopping list buys materials where crafting is cheaper.</p>`;
   }
 
+  // ----- deals -----
+  function dealTable(key, cols, rows, empty) {
+    const shown = sortRows(rows, state.sort[key]).slice(0, 60);
+    if (!shown.length) return `<p class="state">${empty}</p>`;
+    const head = cols.map(c => c.key ? th(key, c.key, c.label, c.num) : `<th${c.num ? ' class="num"' : ''}>${c.label}</th>`).join('');
+    const body = shown.map(x => {
+      const open = state.open === key + x.id;
+      return `<tr class="row${open ? ' open' : ''}" data-open="${key}${x.id}" tabindex="0" aria-expanded="${open}">${cols.map(c => `<td class="${c.num ? 'num' : 'name'}">${c.cell(x)}</td>`).join('')}</tr>` +
+        (open ? `<tr class="detail"><td colspan="${cols.length}">${P[x.id] ? `<p class="note">On the AH now: ${ahQty(x.id).toLocaleString('en-GB')} for sale, lowest ${money(ahMin(x.id))}, market ${money(ahMarket(x.id))}, median ${money(P[x.id][3])}${P[x.id][4] ? `, 7-day average ${money(P[x.id][4])}` : ''}.</p>` : ''}${deHtml(x.id)}${chartHtml(x.id)}</td></tr>` : '');
+    }).join('');
+    return `<div class="tablewrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${rows.length > 60 ? `<p class="note">Showing the best 60 of ${rows.length.toLocaleString('en-GB')}.</p>` : ''}`;
+  }
+  function viewDeals() {
+    const liquid = id => !state.liquid || soldPerDay(id) == null || soldPerDay(id) >= 1;
+    const keep = x => x.profit >= state.minProfit && liquid(x.id);
+    const nameCol = { key: 'name', label: 'Item', cell: x => itemHtml(x.id) };
+    const soldCol = { key: 'sold', label: 'Sold / day', num: 1, cell: x => fmtSold(x.sold) };
+    const profitCol = label => ({ key: 'profit', label, num: 1, cell: x => `<span class="pos">${money(x.profit)}</span>` });
+    const base = id => ({ id: +id, name: itemName(id), sold: soldPerDay(id) });
+
+    const under = [];
+    for (const [id, [units, cost]] of Object.entries(D)) {
+      const ref = usual(id);
+      if (!ref) continue;
+      under.push({ ...base(id), units, each: cost / units, ref, cost, profit: units * ref * (1 - AH_CUT) - cost });
+    }
+    const vend = [], de = [];
+    for (const id of Object.keys(P)) {
+      const it = info(id), min = P[id][0];
+      if (it && it[3] > min) vend.push({ ...base(id), min, sell: it[3], profit: it[3] - min });
+      const d = deValue(id);
+      if (d && !d.missing && d.v > min) de.push({ ...base(id), min, value: d.v, profit: d.v - min });
+    }
+    const oh = otherHouse();
+    let gapHtml;
+    if (!oh) gapHtml = '<p class="state">Pick Alliance or Horde above to compare it with Blackwater on the same realm.</p>';
+    else if (OTHER[oh.id] === undefined) { loadOther(oh.id); gapHtml = '<p class="state">Loading Blackwater prices…</p>'; }
+    else if (!OTHER[oh.id]) gapHtml = '<p class="state err">Blackwater prices could not be loaded.</p>';
+    else {
+      const O = OTHER[oh.id], gap = [];
+      for (const id of Object.keys(P)) {
+        const a = P[id], b = O[id];
+        if (!b) continue;
+        // sell at the lower of the lowest listing and the median, so one odd listing cannot fake a gap
+        const sellHere = Math.min(a[0], a[3]) * (1 - AH_CUT) - b[0];
+        const sellThere = Math.min(b[0], b[3]) * (1 - AH_CUT) - a[0];
+        // until sales data exists for the selling side, drop gaps over 4x: they are stray listings, not a market
+        const wild = (sell, buyMedian, sold) => sold < 0 && sell > 4 * buyMedian;
+        if (wild(Math.min(a[0], a[3]), b[3], a[5]) && wild(Math.min(b[0], b[3]), a[3], b[5])) continue;
+        if (sellHere > 0 && a[2] >= 5 && !wild(Math.min(a[0], a[3]), b[3], a[5])) gap.push({ ...base(id), dir: `Blackwater → ${state.faction}`, buy: b[0], sellAt: Math.min(a[0], a[3]), profit: sellHere });
+        else if (sellThere > 0 && b[2] >= 5 && !wild(Math.min(b[0], b[3]), a[3], b[5])) gap.push({ ...base(id), sold: b[5] >= 0 ? b[5] : null, dir: `${state.faction} → Blackwater`, buy: a[0], sellAt: Math.min(b[0], b[3]), profit: sellThere });
+      }
+      gapHtml = dealTable('gap', [nameCol, { label: 'Buy on → sell on', cell: x => esc(x.dir) },
+        { key: 'buy', label: 'Buy at', num: 1, cell: x => money(x.buy) }, { key: 'sellAt', label: 'Sells at', num: 1, cell: x => money(x.sellAt) },
+        soldCol, profitCol('Gap each')], gap.filter(keep), 'No price gaps above your minimum right now.');
+    }
+    const opts = [[100, '1s'], [1000, '10s'], [10000, '1g'], [50000, '5g'], [200000, '20g']]
+      .map(([v, l]) => `<option value="${v}"${state.minProfit === v ? ' selected' : ''}>${l}</option>`).join('');
+    const noHistory = Object.values(P).every(r => !r[4]);
+    return `<h2>Deals</h2>
+      <p class="lede">Listings worth buying right now on the selected auction house. Click an item for its price history.</p>
+      <div class="bar">
+        <label class="field"><span>Minimum profit</span><select id="minProfit">${opts}</select></label>
+        <label class="check"><input type="checkbox" id="liquid" ${state.liquid ? 'checked' : ''}> Hide items that sell less than once a day</label>
+      </div>
+      ${noHistory ? '<p class="note">Price history started on 7 December 2026. Until a week has built up, "usual price" is today\'s median listing price, not a 7-day average, and "Sold / day" is based on a few scans.</p>' : ''}
+      <h3>Listed under the usual price</h3>
+      <p class="lede">Units listed at 70% or less of the usual price. Profit is what reselling them at the usual price would make after the AH cut.</p>
+      ${dealTable('under', [nameCol, { key: 'units', label: 'Units', num: 1, cell: x => x.units.toLocaleString('en-GB') },
+        { key: 'each', label: 'Buy at (avg)', num: 1, cell: x => money(x.each) }, { key: 'ref', label: 'Usual price', num: 1, cell: x => money(x.ref) },
+        { key: 'cost', label: 'Cost for all', num: 1, cell: x => money(x.cost) }, soldCol, profitCol('Profit')], under.filter(keep), 'Nothing listed far enough under its usual price right now.')}
+      <h3>Cheaper on one house than the other</h3>
+      <p class="lede">Items whose lowest listing on one house is under the going price on the other, on the same realm.</p>
+      ${gapHtml}
+      <h3>Worth more disenchanted</h3>
+      <p class="lede">Gear whose lowest listing costs less than the materials it disenchants into. Needs Enchanting.</p>
+      ${dealTable('de', [nameCol, { key: 'min', label: 'Lowest listing', num: 1, cell: x => money(x.min) },
+        { key: 'value', label: 'Disenchant value', num: 1, cell: x => money(x.value) }, profitCol('Gain each')], de.filter(x => x.profit >= state.minProfit), 'No gear is listed under its disenchant value right now.')}
+      <h3>Sells to a vendor for more</h3>
+      <p class="lede">Items whose lowest listing is under the vendor sell price. Only the lowest listing is known, so there may be just one.</p>
+      ${dealTable('vend', [nameCol, { key: 'min', label: 'Lowest listing', num: 1, cell: x => money(x.min) },
+        { key: 'sell', label: 'Vendor pays', num: 1, cell: x => money(x.sell) }, profitCol('Gain each')], vend.filter(x => x.profit >= state.minProfit), 'Nothing is listed under its vendor price right now.')}
+      <p class="note">Profits assume a 5% auction house cut. The disenchant table is the Classic one and is not yet confirmed for Forever.</p>`;
+  }
+
+  // ----- watchlist -----
+  function viewWatch() {
+    const realmName = k => ((H.realms.find(r => r.key === k) || {}).name || k);
+    const rows = WATCH.map(w => `<tr class="${w.hit ? 'picked' : ''}">
+      <td class="name">${itemHtml(w.item)}${w.hit ? '<span class="tag craft">under your limit</span>' : ''}</td>
+      <td>${esc(realmName(w.realm))} ${esc(w.faction)}</td>
+      <td class="num">${money(w.min)}</td><td class="num">${money(w.below)}</td></tr>`).join('');
+    return `<h2>Watchlist</h2>
+      <p class="lede">Items you want to hear about when they drop below a price. Each scan checks them and posts to your Discord channel the first time one goes under its limit.</p>
+      ${WATCH.length ? `<div class="tablewrap"><table><thead><tr><th>Item</th><th>Auction house</th><th class="num">Lowest listing</th><th class="num">Your limit</th></tr></thead><tbody>${rows}</tbody></table></div>`
+        : '<p class="state">The watchlist is empty.</p>'}
+      <p class="note">The list lives in <code>data/watchlist.json</code> in the repository. Discord messages need a webhook address saved as the repository secret <code>DISCORD_WEBHOOK_URL</code>.</p>`;
+  }
+
   // ---------- events ----------
   const main = $('#main');
   main.addEventListener('click', e => {
@@ -452,7 +649,7 @@
     if (sortTh) {
       const [tool, key] = sortTh.dataset.sort.split(':');
       const cur = state.sort[tool];
-      state.sort[tool] = cur[0] === key ? [key, -cur[1]] : [key, ['name', 'y', 'perFav', 'perRep', 'cost', 'lvl'].includes(key) ? 1 : -1];
+      state.sort[tool] = cur[0] === key ? [key, -cur[1]] : [key, ['name', 'y', 'perFav', 'perRep', 'cost', 'lvl', 'buy', 'each', 'min'].includes(key) ? 1 : -1];
       return render();
     }
     const chip = t.closest('[data-prof]');
@@ -507,7 +704,8 @@
   });
   main.addEventListener('change', e => {
     const t = e.target;
-    if (['priced', 'withCrate', 'withWrit'].includes(t.id)) { state[t.id] = t.checked; store.set(t.id, t.checked); state.limit = PAGE; render(); }
+    if (['priced', 'withCrate', 'withWrit', 'liquid'].includes(t.id)) { state[t.id] = t.checked; store.set(t.id, t.checked); state.limit = PAGE; render(); }
+    else if (t.id === 'minProfit') { state.minProfit = +t.value; store.set('minProfit', state.minProfit); render(); }
   });
   $('#tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tool]'); if (b) setTool(b.dataset.tool); });
   $('#realm').addEventListener('change', e => { state.realm = e.target.value; store.set('realm', state.realm); buildPickers(); loadPrices(); });
@@ -518,7 +716,7 @@
   });
   document.addEventListener('keydown', e => {
     if (e.target.matches('input, select, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
-    const tool = { 1: 'craft', 2: 'crates', 3: 'consum' }[e.key];
+    const tool = { 1: 'craft', 2: 'crates', 3: 'consum', 4: 'deals', 5: 'watch' }[e.key];
     if (tool) setTool(tool);
     else if (e.key === '/' && $('#q')) { e.preventDefault(); $('#q').focus(); }
   });
