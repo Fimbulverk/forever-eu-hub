@@ -271,6 +271,7 @@ def item_table(tok, seen):
                 if row:
                     cache[str(i)] = row
         write_json(names_path, cache)
+        open(os.path.join(STATE, "changed"), "w").close()
         if len(need) > 100:
             open(os.path.join(STATE, "backup_needed"), "w").close()
         print(f"item names: looked up {len(need)}, {sum(1 for i in need if (cache.get(str(i)) or [''])[0])} found")
