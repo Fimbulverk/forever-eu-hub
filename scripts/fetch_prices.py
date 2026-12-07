@@ -14,7 +14,8 @@ Site output (site/data/):
   soldPerDay  units that left the house per day (-1 = not enough scans yet). A listing that
               disappears with more than two hours left counts as sold, so cancelled listings
               are included: read it as an upper estimate.
-  d           units listed at or below 70% of the usual price, and what buying them all costs
+  d           units listed at or below 70% of the usual price (avg7, or today's market price
+              while there is no history), and what buying them all costs
 
 State (STATE_DIR, kept between runs in the Actions cache, backed up daily to the data branch):
   snap/<house>.json.gz   the previous scan's listings, to see what sold
@@ -209,9 +210,10 @@ def summarise(listings, hist):
             per_day = round(sold / cov_days, 1)
         else:
             per_day = -1
-        prices[item] = [rows[0][0], market_price(rows), total, median, avg7, per_day]
+        market = market_price(rows)
+        prices[item] = [rows[0][0], market, total, median, avg7, per_day]
         if len(rows) >= 5:
-            limit = (avg7 or median) * DEAL_AT
+            limit = (avg7 or market) * DEAL_AT
             units = cost = 0
             for price, q in rows:
                 if price > limit:

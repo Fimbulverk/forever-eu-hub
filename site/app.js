@@ -91,7 +91,7 @@
   const ahMarket = id => (P[id] ? P[id][1] : null);
   const ahMin = id => (P[id] ? P[id][0] : null);
   const ahQty = id => (P[id] ? P[id][2] : 0);
-  const usual = id => (P[id] ? (P[id][4] || P[id][3]) : null);
+  const usual = id => (P[id] ? (P[id][4] || P[id][1]) : null);
   const soldPerDay = id => (P[id] && P[id][5] >= 0 ? P[id][5] : null);
   const fmtSold = v => v == null ? '<span class="muted">n/a</span>' : v >= 10 ? Math.round(v).toLocaleString('en-GB') : v.toFixed(1);
   function moneyText(c) {
@@ -607,9 +607,9 @@
         <label class="field"><span>Minimum profit</span><select id="minProfit">${opts}</select></label>
         <label class="check"><input type="checkbox" id="liquid" ${state.liquid ? 'checked' : ''}> Hide items that sell less than once a day</label>
       </div>
-      ${noHistory ? '<p class="note">Price history started on 7 December 2026. Until a week has built up, "usual price" is today\'s median listing price, not a 7-day average, and "Sold / day" is based on a few scans.</p>' : ''}
+      ${noHistory ? '<p class="note">Price history started on 7 December 2026. Until a week has built up, "usual price" is today\'s market price, not a 7-day average, and "Sold / day" is based on a few scans.</p>' : ''}
       <h3>Listed under the usual price</h3>
-      <p class="lede">Units listed at 70% or less of the usual price. Profit is what reselling them at the usual price would make after the AH cut.</p>
+      <p class="lede">Units listed at 70% or less of the usual price (the 7-day average market price). Profit is what reselling them at the usual price would make after the AH cut.</p>
       ${dealTable('under', [nameCol, { key: 'units', label: 'Units', num: 1, cell: x => x.units.toLocaleString('en-GB') },
         { key: 'each', label: 'Buy at (avg)', num: 1, cell: x => money(x.each) }, { key: 'ref', label: 'Usual price', num: 1, cell: x => money(x.ref) },
         { key: 'cost', label: 'Cost for all', num: 1, cell: x => money(x.cost) }, soldCol, profitCol('Profit')], under.filter(keep), 'Nothing listed far enough under its usual price right now.')}
