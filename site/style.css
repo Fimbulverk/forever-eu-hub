@@ -404,8 +404,8 @@ select:focus, input:focus { outline: none; border-color: var(--accent); box-shad
 .home-search { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: min(560px, 100%); padding: 14px 16px 14px 18px; cursor: text;
   background: rgba(20, 18, 15, 0.9); border: 1px solid var(--border-2); border-radius: 12px; color: var(--muted); font-size: 15px; box-shadow: var(--shadow); transition: border-color 0.14s ease-out, box-shadow 0.14s ease-out; }
 .home-search:hover { border-color: var(--accent); box-shadow: var(--shadow), 0 0 0 4px rgba(224, 170, 69, 0.1); color: var(--text); }
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1px; margin: 22px 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--border); box-shadow: var(--shadow); }
-.stat { background: var(--raise); padding: 14px 18px 15px; min-width: 0; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin: 22px 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--raise); box-shadow: var(--shadow); }
+.stat { padding: 14px 18px 15px; min-width: 0; box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border); }
 .stat .k { font: 600 11px var(--sans); text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
 .stat .v { font: 600 24px/1.25 var(--serif); margin-top: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stat .s { font-size: 12px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; }
@@ -470,10 +470,13 @@ ul.notes .item { margin: 0 2px; }
 .tip .tl span { color: var(--muted); } .tip .tl b { font-weight: 500; font-variant-numeric: tabular-nums; }
 .q0 { color: var(--q0); } .q1 { color: var(--q1); } .q2 { color: var(--q2); } .q3 { color: var(--q3); } .q4 { color: var(--q4); } .q5 { color: var(--q5); }
 
-@media (max-width: 900px) {
+@media (max-width: 1240px) {
   .topbar { padding-top: 6px; }
   .brand { order: 1; } .tools { order: 2; margin-left: auto; } #nav { order: 3; flex-basis: 100%; margin: 0 -12px; padding: 0 6px; }
   #nav a { padding: 10px 9px 9px; }
+  #nav { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+}
+@media (max-width: 900px) {
   .gsearch input { width: 150px; }
   .gs-pop { position: fixed; left: 12px; right: 12px; top: 56px; width: auto; }
   .tool-card { min-height: 0; }
