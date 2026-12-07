@@ -341,6 +341,7 @@
     buildPickers();
     updateCartBadge();
     route(true);
+    render();   // show the page at once; prices fill in when they arrive
     getJson('data/items.json').then(d => { ITEMS = d; render(); }).catch(() => {});
     getJson('data/effects.json').then(d => { EFFECTS = d; render(); }).catch(() => {});
     getJson('data/watch.json').then(d => { WATCH = d; render(); }).catch(() => {});
