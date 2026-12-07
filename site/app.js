@@ -672,7 +672,7 @@
     return { ...s, rd, sp: PL.spec(cz.spec), hours: czHours(), rows: PL.priced(s.lines, rd, czHours(), cz.prefs.flask, s.preset, czPrice) };
   }
   const czTitle = sp => (sp.name === 'All specs' ? sp.cls : `${sp.name} ${sp.cls}`);
-  const czEffect = id => (EFFECTS[id] || '').replace(/^(Use|Equip|Chance on hit):\s*/i, '');
+  const czEffect = id => (EFFECTS[id] || '').replace(/^(Use|Equip|Chance on hit):\s*/i, '').replace(/\s*\(\d+ (Sec|Min|Hrs?|Hour) Cooldown\)/gi, '').trim();
   function czStrings(title, rows) {
     const clean = s => s.replace(/[\^"]/g, '').trim();
     const on = rows.filter(r => r.qty > 0);
