@@ -171,9 +171,13 @@
     const ahRows = rows.filter(r => r.src !== 'vendor');
     return {
       auctionator: `${name.replace(/\^/g, ' ')}^` + ahRows.map(r => `"${itemName(r.id).replace(/[\^"]/g, '')}";;;;;;;;;;;#;;${Math.ceil(r.n)}`).join('^'),
+      // Forever Profiteer's own list format: "item;quantity" a line, the item by id so nothing depends on its name
+      profiteer: [`# ${name.replace(/\s+/g, ' ')}`, ...ahRows.map(r => `${r.id};${Math.ceil(r.n)}`)].join('\n'),
       text: rows.map(r => `${Math.ceil(r.n)} x ${itemName(r.id)}${r.src === 'vendor' ? ' (vendor)' : ''}`).join('\n'),
     };
   }
+  const COPY_LABEL = { auctionator: 'Auctionator list', profiteer: 'Forever Profiteer list', text: 'Shopping list' };
+  const copyKind = b => (COPY_LABEL[b.dataset.copy] ? b.dataset.copy : 'text');
   const srcTag = u => !u ? '<span class="tag warn">no price</span>'
     : u.src === 'craft' ? '<span class="tag craft">craft</span>'
     : u.src === 'vendor' ? '<span class="tag">vendor</span>'
@@ -634,7 +638,7 @@
       ${bar}
       <ol class="lv-steps">${steps}</ol>
       <h2 class="tier">Shopping list <small>${shopRows.filter(x => x.b && x.b.src !== 'vendor').length} to buy on the auction house, ${shopRows.filter(x => x.b && x.b.src === 'vendor').length} from vendors</small></h2>
-      <div class="bar"><button class="btn primary" data-copy="auctionator">Copy for Auctionator</button><button class="btn" data-copy="text">Copy as text</button><button class="btn" id="lvToCart">+ Add to shopping list</button></div>
+      <div class="bar"><button class="btn primary" data-copy="auctionator">Copy for Auctionator</button><button class="btn" data-copy="profiteer" title="For the Shopping Lists window of the Forever Profiteer addon: Import, paste, Import">Copy for Forever Profiteer</button><button class="btn" data-copy="text">Copy as text</button><button class="btn" id="lvToCart">+ Add to shopping list</button></div>
       ${shopHtml}
       <details class="panel lv-how"><summary><h3>How the plan is worked out</h3></summary>
         <p>Each recipe gives a skill point every craft below its yellow skill, then with a chance of (grey − skill) ÷ (grey − yellow), and nothing from grey on. A step's crafts are the expected number over its range, rounded up. The plan is the cheapest chain of steps from your skill to your target: each step pays for its recipe once and for its materials, minus what the results sell for to a vendor${lv.sellAH ? ' or on the auction house (the lower of the lowest listing and the median, less the 5% cut), whichever pays more' : ''}.</p>
@@ -655,7 +659,7 @@
       const pl = lvPlan(lv.prof, lv.from, lv.to), list = lvShopping(pl);
       for (const x of list.values()) { const u = buy(x.id); x.src = u ? u.src : 'none'; }
       const s = listStrings(`${G.profs[lv.prof]} ${pl.from}-${pl.reached}`, list);
-      copy(b.dataset.copy === 'text' ? s.text : s.auctionator, b.dataset.copy === 'text' ? 'Shopping list' : 'Auctionator list');
+      copy(s[copyKind(b)], COPY_LABEL[copyKind(b)]);
       return true;
     }
     return false;
@@ -776,7 +780,7 @@
       ${r.o ? deHtml(r.o) + chartHtml(r.o) : ''}</div>
       <div class="side">
         <label>Number of crafts <input type="number" id="crafts" min="1" max="10000" value="${n}"></label>
-        <button class="btn primary" data-copy="auctionator">Copy for Auctionator</button>
+        <button class="btn primary" data-copy="auctionator">Copy for Auctionator</button><button class="btn" data-copy="profiteer" title="For the Shopping Lists window of the Forever Profiteer addon: Import, paste, Import">Copy for Forever Profiteer</button>
         <button class="btn" data-copy="text">Copy as text</button>
         <button class="btn" data-cart-recipe="${r.s}">+ Add to shopping list</button>
       </div></div></td></tr>`;
@@ -882,7 +886,7 @@
     }).join('');
     return `<div class="tablewrap"><table><thead><tr><th>Item</th><th class="num">Amount</th><th class="num">Each</th><th class="num">Total</th><th></th></tr></thead>
       <tbody>${body}<tr class="total"><td>Total</td><td></td><td></td><td class="num">${money(total)}</td><td></td></tr></tbody></table></div>
-      <div class="bar"><button class="btn primary" data-copy="auctionator">Copy for Auctionator</button><button class="btn" data-copy="text">Copy as text</button><button class="btn" id="cartClear">Clear the list</button></div>
+      <div class="bar"><button class="btn primary" data-copy="auctionator">Copy for Auctionator</button><button class="btn" data-copy="profiteer" title="For the Shopping Lists window of the Forever Profiteer addon: Import, paste, Import">Copy for Forever Profiteer</button><button class="btn" data-copy="text">Copy as text</button><button class="btn" id="cartClear">Clear the list</button></div>
       <p class="note">Saved in this browser. Prices are the market price on the selected auction house, or the vendor price where a vendor is cheaper.</p>`;
   }
 
@@ -922,6 +926,7 @@
     const on = rows.filter(r => r.qty > 0);
     return {
       auctionator: [clean(title) || 'Raid consumables', ...on.map(r => `"${clean(itemName(r.id))}";;;;;;;;;;;#;;${r.qty}`)].join('^'),
+      profiteer: [`# ${title.replace(/\s+/g, ' ')}`, ...on.map(r => `${r.id};${r.qty}`)].join('\n'),
       text: [title, ...on.map(r => `${r.qty} × ${itemName(r.id)}${r.each != null ? ` (${moneyText(r.cost)})` : ' (none listed)'}`), `Total: ${moneyText(PL.total(rows))}`].join('\n'),
     };
   }
@@ -989,7 +994,7 @@
             <div class="k">Your shopping list</div><div class="cz-v">${money(total)}</div>
             <p class="note">The ${tierName} bare minimum would be ${money(PL.specCost(sp, rd, hours, flask, czPrice, tier))}</p>
             <ul class="cz-shop">${shop.map(r => `<li><span>${itemHtml(r.id, r.qty)}</span>${r.each != null ? money(r.cost) : '<span class="muted">none listed</span>'}</li>`).join('')}</ul>
-            <div class="bar"><button class="btn primary" data-copy="auctionator">Copy for Auctionator</button><button class="btn" data-copy="text">Copy as text</button><button class="btn" id="czReset">Reset</button><button class="btn" id="consumToCart">+ Add to shopping list</button></div>
+            <div class="bar"><button class="btn primary" data-copy="auctionator">Copy for Auctionator</button><button class="btn" data-copy="profiteer" title="For the Shopping Lists window of the Forever Profiteer addon: Import, paste, Import">Copy for Forever Profiteer</button><button class="btn" data-copy="text">Copy as text</button><button class="btn" id="czReset">Reset</button><button class="btn" id="consumToCart">+ Add to shopping list</button></div>
           </section>
           <section class="panel">
             <div class="k">Whole raid (${rd.size} players)</div><div class="cz-v">${money(whole.reduce((a, r) => a + r.cost, 0))}</div>
@@ -1472,7 +1477,7 @@
       if (state.tool === 'consumables') {
         const c = czRows(), str = czStrings(`${czTitle(c.sp)} · ${c.rd.name}`, c.rows);
         if (!c.rows.some(r => r.qty > 0)) return toast('Nothing to copy yet');
-        return copy(b.dataset.copy === 'text' ? str.text : str.auctionator, b.dataset.copy === 'text' ? 'Shopping list' : 'Auctionator list');
+        return copy(str[copyKind(b)], COPY_LABEL[copyKind(b)]);
       } else if (state.tool === 'crates') { name = 'Shopping list'; list = cartList(); }
       else {
         const r = G.recipes.find(r => r.s === state.open);
@@ -1483,7 +1488,7 @@
       }
       if (!list.size) return toast('Nothing to copy yet');
       const s = listStrings(name, list);
-      return copy(b.dataset.copy === 'text' ? s.text : s.auctionator, b.dataset.copy === 'text' ? 'Shopping list' : 'Auctionator list');
+      return copy(s[copyKind(b)], COPY_LABEL[copyKind(b)]);
     }
     if (el('.detail')) return;
     if ((b = el('tr[data-open]'))) {
