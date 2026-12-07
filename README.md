@@ -6,7 +6,7 @@ Live site: https://fimbulverk.github.io/forever-eu-hub/
 - **Market:** every item on the selected auction house with its lowest and usual price, amount for sale, number of auctions and sales per day, plus movers.
 - **Crafting prices:** craft cost against the auction house price for every recipe, with a shopping list.
 - **Crates & Writs:** the cheapest fill for each Waylaid Crate, cost per Merchant's Favor, and cost per reputation for each Craftsman's Writ.
-- **Raid consumables:** what a raid night costs at today's prices.
+- **Raid consumables:** a planner for every class and spec: pick a raid and night length, S-tier or budget picks, wipe multipliers, change amounts, swap or add items, and see the cost for one player and for the whole raid. The picks are from the WoW Forever NA raid consumables cheatsheet by Synthez (v1.4), as published on wowforeverna.gg.
 - **Deals:** listings under their usual price, price gaps between a faction house and Blackwater, gear worth more disenchanted, and items that sell to a vendor for more.
 - **Watchlist:** a Discord message when an item drops below your price (`data/watchlist.json`, secret `DISCORD_WEBHOOK_URL`).
 

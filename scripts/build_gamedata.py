@@ -112,15 +112,17 @@ def main():
     vendor = {int(k): v for k, v in load("vendor.json", {}).items()}
     crates = load("crates.json", {"crates": [], "rewards": {}})
     writs = load("writs.json", [])
-    consumables = load("consumables.json", {"groups": [], "presets": []})
+    consumables = load("consumables.json", {"catalog": [], "specs": []})
     for c in crates["crates"]:
         used.add(c["id"])
         used.update(i for _, i in c["f"])
     for w in writs:
         used.update([w["id"], w["item"]])
     used.update(load("disenchant.json", {}).get("mats", []))
-    for g in consumables["groups"]:
-        used.update(g["items"])
+    for cid, cname, *_ in consumables["catalog"]:
+        used.add(cid)
+        if not names.get(cid):
+            names[cid] = cname   # the client hides this item: use the cheatsheet's name
     used.update(vendor)
 
     items = {}

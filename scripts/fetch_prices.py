@@ -22,6 +22,7 @@ State (STATE_DIR, kept between runs in the Actions cache, backed up daily to the
   hist/<house>.json.gz   daily history, 60 days
   names2.json            names of items the game client hides, from the item API (Forever, then Classic Era)
   alerts.json            which watchlist alerts are currently active
+  effects.json           Blizzard's tooltip text for the raid planner's consumables
 """
 import base64
 import concurrent.futures
@@ -287,6 +288,31 @@ def item_table(tok, seen):
     return out
 
 
+# ---------- consumable effects ----------
+def item_effects(tok):
+    """Blizzard's own tooltip text for every consumable on the raid planner."""
+    catalog = (read_json(os.path.join(ROOT, "data", "consumables.json"), {}) or {}).get("catalog", [])
+    path = os.path.join(STATE, "effects.json")
+    cache = read_json(path, {})
+    need = [c[0] for c in catalog if str(c[0]) not in cache]
+    for i in need:
+        try:
+            d, _ = get(tok, f"/data/wow/item/{i}", NS_STATIC, tries=2, extra="&locale=en_GB")
+        except RuntimeError:
+            continue
+        spells = ((d or {}).get("preview_item") or {}).get("spells") or []
+        text = " ".join(sp.get("description") or "" for sp in spells).strip() or (d or {}).get("description") or ""
+        cache[str(i)] = text
+    if need:
+        write_json(path, cache)
+        open(os.path.join(STATE, "changed"), "w").close()
+        found = [i for i in need if cache.get(str(i))]
+        print(f"effects: looked up {len(need)}, {len(found)} with text")
+        for i in found[:4]:
+            print(f"  {i}: {cache[str(i)][:160]}")
+    write_json(os.path.join(SITE, "effects.json"), {k: v for k, v in cache.items() if v})
+
+
 # ---------- watchlist alerts ----------
 def money(c):
     g, s, k = c // 10000, c % 10000 // 100, c % 100
@@ -371,6 +397,7 @@ def main():
     write_json(os.path.join(SITE, "prices", "houses.json"), {"fetched": int(time.time()), "realms": HOUSES["realms"], "houses": index})
     items = item_table(tok, seen)
     write_json(os.path.join(SITE, "items.json"), items)
+    item_effects(tok)
     send_alerts(all_prices, items)
     if closed_any:
         open(os.path.join(STATE, "backup_needed"), "w").close()

@@ -94,7 +94,6 @@
     crafts: 1,
     withWrit: store.get('withWrit', true),
     repTarget: store.get('repTarget', 0),
-    amounts: store.get('amounts', null),
     cart: store.get('cart', {}),
   };
 
@@ -163,7 +162,7 @@
     const rows = [...list.values()].sort((a, b) => itemName(a.id).localeCompare(itemName(b.id)));
     const ahRows = rows.filter(r => r.src !== 'vendor');
     return {
-      auctionator: `${name.replace(/\^/g, ' ')}^` + ahRows.map(r => `"${itemName(r.id)}";;0;0;0;0;0;0;0;0;;#;;${Math.ceil(r.n)}`).join('^'),
+      auctionator: `${name.replace(/\^/g, ' ')}^` + ahRows.map(r => `"${itemName(r.id).replace(/[\^"]/g, '')}";;;;;;;;;;;#;;${Math.ceil(r.n)}`).join('^'),
       text: rows.map(r => `${Math.ceil(r.n)} x ${itemName(r.id)}${r.src === 'vendor' ? ' (vendor)' : ''}`).join('\n'),
     };
   }
@@ -325,10 +324,12 @@
     } catch (e) {
       H = { realms: [], houses: [] };
     }
+    PL = window.ForeverPlanner.create(G.consumables);
     buildPickers();
     updateCartBadge();
     route(true);
     getJson('data/items.json').then(d => { ITEMS = d; render(); }).catch(() => {});
+    getJson('data/effects.json').then(d => { EFFECTS = d; render(); }).catch(() => {});
     getJson('data/watch.json').then(d => { WATCH = d; render(); }).catch(() => {});
     await loadPrices();
   }
@@ -340,6 +341,13 @@
     if (t !== state.tool) { state.open = null; state.limit = PAGE; }
     state.tool = t;
     if (t === 'crates') state.sub = m && ['crates', 'writs', 'rep', 'list'].includes(m[2]) ? m[2] : 'crates';
+    if (t === 'consumables') {
+      cz.view = m && m[2] === 'cheatsheet' ? 'cheatsheet' : 'planner';
+      const qs = new URLSearchParams(location.hash.split('?')[1] || '');
+      if (G && G.consumables.raids.some(r => r.key === qs.get('raid'))) cz.raid = qs.get('raid');
+      if (G && G.consumables.specs.some(x => x.key === qs.get('spec'))) cz.spec = qs.get('spec');
+      cz.swap = null;
+    }
     document.querySelectorAll('#nav a[data-tool]').forEach(a => a.setAttribute('aria-current', a.dataset.tool === t ? 'page' : 'false'));
     document.title = `${TITLES[t]} · Forever EU Hub`;
     if (!quiet) { render(); window.scrollTo(0, 0); }
@@ -634,41 +642,165 @@
       <p class="note">Saved in this browser. Prices are the market price on the selected auction house, or the vendor price where a vendor is cheaper.</p>`;
   }
 
-  // ----- consumables -----
-  function amounts() {
-    if (!state.amounts) state.amounts = { ...((G.consumables.presets[0] || {}).items || {}) };
-    return state.amounts;
+  // ----- raid consumables -----
+  let PL = null;           // planner logic over G.consumables
+  let EFFECTS = {};        // item id -> Blizzard's tooltip text
+  const cz = {
+    raid: store.get('cz.raid', 'hyjal'),
+    spec: store.get('cz.spec', 'warrior-dps'),
+    view: 'planner',
+    prefs: store.get('cz.prefs', { flask: true, hours: {} }),
+    swap: null,
+    add: '',
+  };
+  const czPrice = id => ahMin(id);
+  const czKey = () => `cz.v1.${cz.spec}.${cz.raid}`;
+  const czDefault = tier => PL.lines(PL.spec(cz.spec), PL.raid(cz.raid), tier).map(l => ({ ...l, qty: null }));
+  function czLoad() {
+    const s = store.get(czKey(), null);
+    const ok = s && Array.isArray(s.lines) && s.lines.length && s.lines.every(l => l && PL.item(l.id) && ['time', 'boss', 'fixed'].includes(l.per));
+    const tier = ok && s.tier === 'budget' ? 'budget' : 'bis';
+    return ok ? { lines: s.lines, preset: ['min', 'wipes', 'prog'].includes(s.preset) ? s.preset : 'min', tier } : { lines: czDefault('bis'), preset: 'min', tier: 'bis' };
   }
-  function consumList() {
-    const list = new Map();
-    for (const [id, n] of Object.entries(amounts())) if (n > 0) shopping(+id, n, list);
-    return list;
+  function czSave(lines, preset, tier) { store.set(czKey(), { lines, preset, tier }); }
+  function czHours() {
+    const h = cz.prefs.hours[cz.raid];
+    return typeof h === 'number' && h > 0 && h <= 12 ? h : PL.raid(cz.raid).hours;
+  }
+  function czRows() {
+    const s = czLoad(), rd = PL.raid(cz.raid);
+    return { ...s, rd, sp: PL.spec(cz.spec), hours: czHours(), rows: PL.priced(s.lines, rd, czHours(), cz.prefs.flask, s.preset, czPrice) };
+  }
+  const czTitle = sp => (sp.name === 'All specs' ? sp.cls : `${sp.name} ${sp.cls}`);
+  const czEffect = id => (EFFECTS[id] || '').replace(/^(Use|Equip|Chance on hit):\s*/i, '');
+  function czStrings(title, rows) {
+    const clean = s => s.replace(/[\^"]/g, '').trim();
+    const on = rows.filter(r => r.qty > 0);
+    return {
+      auctionator: [clean(title) || 'Raid consumables', ...on.map(r => `"${clean(itemName(r.id))}";;;;;;;;;;;#;;${r.qty}`)].join('^'),
+      text: [title, ...on.map(r => `${r.qty} × ${itemName(r.id)}${r.each != null ? ` (${moneyText(r.cost)})` : ' (none listed)'}`), `Total: ${moneyText(PL.total(rows))}`].join('\n'),
+    };
   }
   function viewConsum() {
-    const am = amounts();
-    let total = 0, unpriced = 0;
-    const body = G.consumables.groups.map(g => `<tr class="group"><td colspan="6">${esc(g.name)}</td></tr>` + g.items.map(id => {
-      const u = unit(id), n = am[id] || 0;
-      const craft = (byOut.get(id) || []).filter(r => !r.cd).map(r => { const c = recipeCost(r, new Set([id])); return c.cost == null ? null : c.cost / r.q; }).filter(c => c != null).sort((a, b) => a - b)[0];
-      if (n > 0) { if (u) total += u.c * n; else unpriced++; }
-      return `<tr><td class="name">${itemHtml(id)}</td>
-        <td class="num">${money(ahMarket(id))}</td>
-        <td class="num">${money(craft)}</td>
-        <td class="num">${money(u && u.c)}${srcTag(u)}</td>
-        <td class="num"><input class="qty" type="number" min="0" max="999" value="${n || ''}" placeholder="0" data-amount="${id}" id="am${id}" aria-label="Amount of ${esc(itemName(id))}"></td>
-        <td class="num">${n > 0 ? money(u && u.c * n) : '<span class="muted">·</span>'}</td></tr>`;
+    const C = G.consumables;
+    const tabs = `<nav class="subtabs" aria-label="Raid consumables"><a href="#/consumables" aria-current="${cz.view === 'planner' ? 'page' : 'false'}">Planner</a><a href="#/consumables/cheatsheet" aria-current="${cz.view === 'cheatsheet' ? 'page' : 'false'}">Cheatsheet</a></nav>`;
+    const head = `${hero('Raid consumables', "The S-tier picks and budget swaps for every class and spec, and what a raid night costs at today's auction house prices. Plan a night from the cheatsheet, then change any amount, swap an item, or add your own.")}${tabs}
+      <p class="note">Prices are the lowest listing now on the selected auction house. An item with nothing listed shows "none listed" and is left out of the totals.</p>`;
+    const credit = `<p class="note">${esc(C.source)} Effects are Blizzard's own tooltip text. Raid sizes and opening dates are Blizzard's; how long a night takes is an estimate until guilds clear the new raids.</p>`;
+    return head + (cz.view === 'cheatsheet' ? czSheet() : czPlanner()) + credit;
+  }
+  function czPlanner() {
+    const C = G.consumables, { lines, preset, tier, rd, sp, hours, rows } = czRows();
+    const flask = cz.prefs.flask;
+    const opens = r => (r.opens && Date.parse(`${r.opens}T00:00:00Z`) > Date.now() ? ` · Opens ${new Date(`${r.opens}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : '');
+    const raids = `<div class="cz-raids">${C.raids.map(r => `<button class="cz-raid" data-cz-raid="${r.key}" aria-pressed="${r.key === rd.key}"><span>${esc(r.name)}</span><small>${r.size} players · ${r.bosses} boss${r.bosses > 1 ? 'es' : ''}${opens(r)}</small></button>`).join('')}</div>`;
+    const night = `<div class="bar cz-night">
+      <label class="check">Night length <input type="number" id="czHours" class="qty" min="0.5" max="12" step="0.5" value="${hours}"> hours</label>
+      <span class="muted">${rd.bosses} boss fight${rd.bosses > 1 ? 's' : ''}</span>
+      <label class="check"><input type="checkbox" id="czFlask" ${flask ? 'checked' : ''}> Count the flask</label></div>`;
+    const classes = `<div class="cz-classes">${Object.keys(C.classes).map(cls => `<div class="cz-class" style="--cc:${C.classes[cls]}"><div class="cz-cname">${esc(cls)}</div>${C.specs.filter(s => s.cls === cls).map(s =>
+      `<button class="cz-spec" data-cz-spec="${s.key}" aria-pressed="${s.key === sp.key}"><img alt="" loading="lazy" onerror="this.style.visibility='hidden'" src="https://render.worldofwarcraft.com/eu/icons/56/${s.icon}.jpg"><span>${esc(s.name)}</span>${money(PL.specCost(s, rd, hours, flask, czPrice, tier))}</button>`).join('')}</div>`).join('')}</div>`;
+    const custom = lines.some(l => l.qty != null) || JSON.stringify(lines.map(l => l.id)) !== JSON.stringify(czDefault(tier).map(l => l.id));
+    const tierName = tier === 'bis' ? 'S-tier' : 'budget';
+    const body = lines.map((l, i) => {
+      const it = PL.item(l.id), r = rows[i], base = PL.qty({ ...l, qty: null }, rd, hours, flask, preset), fx = czEffect(l.id);
+      let menu = '';
+      if (cz.swap === i) {
+        menu = `<div class="cz-menu"><div class="cz-mh">Swap ${esc(it.name)} for…</div><ul>${PL.swaps(l.id, sp, czPrice).map(o => {
+          const q = PL.qty(PL.swapLine(l, o.id), rd, hours, flask, preset), p = czPrice(o.id);
+          return `<li><button data-cz-swapto="${i}:${o.id}">${itemHtml(o.id)}<span class="num">${p != null ? `${q} × ${money(p)} <small>${money(q * p)} a night</small>` : '<small>none listed</small>'}</span></button></li>`;
+        }).join('')}<li><button data-cz-remove="${i}"><span>Skip it</span><span class="num muted">${r.cost ? `saves ${money(r.cost)}` : ''}</span></button></li></ul></div>`;
+      }
+      return `<tr class="${r.qty === 0 ? 'cz-off' : ''}">
+        <td class="name"><div class="cz-item">${itemHtml(l.id)}<span class="cz-fx">${fx ? esc(fx) + ' · ' : ''}${PL.cadence(l)}</span></div>${menu}</td>
+        <td class="cz-q"><span class="cz-stp"><button data-cz-step="${i}:-1" aria-label="One less ${esc(it.name)}">−</button><input type="number" min="0" max="999" value="${r.qty}" id="czq${i}" data-cz-qty="${i}" aria-label="${esc(it.name)} per night"><button data-cz-step="${i}:1" aria-label="One more ${esc(it.name)}">+</button></span>${l.qty != null && l.qty !== base ? `<small class="cz-was">${base ? `bare minimum ${base}` : 'optional'}</small>` : ''}</td>
+        <td class="num">${r.each != null ? money(r.each) : '<span class="muted">none listed</span>'}</td>
+        <td class="num">${r.each == null ? '<span class="muted">not on the AH</span>' : r.qty ? money(r.cost) : '<span class="muted">optional</span>'}</td>
+        <td class="cz-act"><button class="btn small" data-cz-swap="${i}" aria-expanded="${cz.swap === i}">Swap ▾</button><button class="btn small" data-cz-remove="${i}" aria-label="Remove ${esc(it.name)}">✕</button></td></tr>`;
+    }).join('');
+    const q = cz.add.trim().toLowerCase();
+    const found = q ? C.catalog.map(c => PL.item(c[0])).filter(x => !lines.some(l => l.id === x.id) && (x.name.toLowerCase().includes(q) || czEffect(x.id).toLowerCase().includes(q))) : [];
+    const addRow = `<tr class="cz-add"><td colspan="5"><label class="check">＋ Add a consumable <input type="search" id="czAdd" placeholder="Search potions, elixirs, food…" value="${esc(cz.add)}"></label>
+      ${q ? `<ul class="cz-found">${found.slice(0, 8).map(x => `<li><button data-cz-add="${x.id}">${itemHtml(x.id)}<span class="num">${czPrice(x.id) != null ? money(czPrice(x.id)) : '<small class="muted">none listed</small>'}</span></button></li>`).join('') || '<li class="muted">Nothing else matches.</li>'}</ul>` : ''}</td></tr>`;
+    const total = PL.total(rows), whole = PL.wholeRaid(rd, hours, flask, czPrice, tier);
+    const shop = rows.filter(r => r.qty > 0);
+    return `${raids}${night}${classes}
+      <div class="cz-cols">
+        <section class="panel cz-main">
+          <h2 class="cz-title" style="color:${C.classes[sp.cls]}">${esc(czTitle(sp))} · ${esc(rd.name)}</h2>
+          <p class="note">The cheatsheet's ${tierName} picks, the bare minimum for about ${hours} hours without wipes. Change any amount, swap an item, or add your own.${sp.sheet.note ? `<br><span class="cz-note">${esc(sp.sheet.note)}</span>` : ''}</p>
+          <div class="bar">
+            <div class="seg" role="group" aria-label="Which list"><button data-cz-tier="bis" aria-pressed="${tier === 'bis'}">S tier</button><button data-cz-tier="budget" aria-pressed="${tier === 'budget'}">Budget</button></div>
+            <div class="seg" role="group" aria-label="Amounts">${C.presets.map(p => `<button data-cz-preset="${p.key}" aria-pressed="${!custom && preset === p.key}">${esc(p.label)}</button>`).join('')}<span class="${custom ? 'on' : ''}">Custom</span></div>
+            <span class="muted">Saved in this browser</span>
+          </div>
+          <div class="tablewrap"><table class="cz-table">
+            <thead><tr><th>Consumable</th><th>Per night</th><th class="num">Each</th><th class="num">Cost</th><th><span class="sr">Swap or remove</span></th></tr></thead>
+            <tbody>${body}</tbody>
+            <tfoot>${addRow}<tr class="total"><td colspan="3">Your night</td><td class="num">${money(total)}</td><td></td></tr></tfoot>
+          </table></div>
+        </section>
+        <aside class="cz-side">
+          <section class="panel">
+            <div class="k">Your shopping list</div><div class="cz-v">${money(total)}</div>
+            <p class="note">The ${tierName} bare minimum would be ${money(PL.specCost(sp, rd, hours, flask, czPrice, tier))}</p>
+            <ul class="cz-shop">${shop.map(r => `<li><span>${itemHtml(r.id, r.qty)}</span>${r.each != null ? money(r.cost) : '<span class="muted">none listed</span>'}</li>`).join('')}</ul>
+            <div class="bar"><button class="btn primary" data-copy="auctionator">Copy for Auctionator</button><button class="btn" data-copy="text">Copy as text</button><button class="btn" id="czReset">Reset</button><button class="btn" id="consumToCart">+ Add to shopping list</button></div>
+          </section>
+          <section class="panel">
+            <div class="k">Whole raid (${rd.size} players)</div><div class="cz-v">${money(whole.reduce((a, r) => a + r.cost, 0))}</div>
+            <p class="note">The ${tierName} bare minimum for a typical ${rd.size}-player mix, at each role's average:</p>
+            <ul class="cz-shop">${whole.map(r => `<li><span>${r.count} × ${esc(C.roles[r.role])}</span>${money(r.cost)}</li>`).join('')}</ul>
+          </section>
+        </aside>
+      </div>`;
+  }
+  function czSheet() {
+    const C = G.consumables;
+    const chip = id => `<span class="cz-chip">${itemHtml(id)}${czPrice(id) != null ? money(czPrice(id)) : '<small class="muted">none listed</small>'}</span>`;
+    const cell = list => (list || []).map(e => (Array.isArray(e) ? e.map(chip).join('<span class="cz-or">or</span>') : chip(e))).join('') || '<span class="muted">-</span>';
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const slots = [['flask', 'Flask'], ['elixirs', 'Elixirs'], ['food', 'Food'], ['potions', 'Potions'], ['weapon', 'Weapon']];
+    const rows = Object.keys(C.classes).map(cls => `<tr class="group"><td colspan="7" style="color:${C.classes[cls]}">${esc(cls)}</td></tr>` + C.specs.filter(s => s.cls === cls).map(s => {
+      const bis = slots.map(([k]) => PL.slot(s, k, 'bis')), bud = slots.map(([k]) => PL.slot(s, k, 'budget'));
+      const opt = [...(s.sheet.ap || []), ...(s.sheet.opt || []), ...(s.sheet.extras || [])];
+      return `<tr><td class="name"><button class="link" data-cz-spec="${s.key}" data-cz-go="1">${esc(s.name)}</button><div class="muted">S tier</div></td>${bis.map(b => `<td class="cz-cell">${cell(b)}</td>`).join('')}<td class="cz-cell">${cell(opt)}</td></tr>
+        <tr class="cz-bud"><td class="name"><div class="muted">Budget</div></td>${bud.map((b, i) => `<td class="cz-cell">${same(b, bis[i]) ? '<span class="muted">same</span>' : cell(b)}</td>`).join('')}<td></td></tr>`;
     }).join('')).join('');
-    const presets = G.consumables.presets.map((p, i) => `<button class="pill" data-preset="${i}">${esc(p.name)}</button>`).join('');
-    return `${hero('Raid consumables', "What a raid night costs at today's auction house prices. Start from a role, then change any amount; your list is saved in this browser.")}
-      <div class="figures">
-        <div class="figure"><div class="k">Your night</div><div class="v">${money(total)}</div><div class="s">${unpriced ? `${unpriced} item${unpriced > 1 ? 's' : ''} without a price not counted` : 'using the cheaper of buying or crafting'}</div></div>
-      </div>
-      <div class="bar"><span class="muted">Start from</span><div class="pills">${presets}<button class="pill" data-preset="-1">Clear</button></div></div>
-      <div class="tablewrap"><table>
-        <thead><tr><th>Consumable</th><th class="num">AH price</th><th class="num">Craft cost</th><th class="num">Cheapest</th><th class="num">Per night</th><th class="num">Cost</th></tr></thead>
-        <tbody>${body}<tr class="total"><td>Your night</td><td></td><td></td><td></td><td></td><td class="num">${money(total)}</td></tr></tbody></table></div>
-      <div class="bar"><button class="btn primary" data-copy="auctionator">Copy for Auctionator</button><button class="btn" data-copy="text">Copy as text</button><button class="btn" id="consumToCart">+ Add to shopping list</button></div>
-      <p class="note">${esc(G.consumables.note || '')} The shopping list buys materials where crafting is cheaper.</p>`;
+    return `<div class="tablewrap"><table class="cz-sheet"><thead><tr><th>Spec</th>${slots.map(s => `<th>${s[1]}</th>`).join('')}<th>Optional</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${sectionSituational(C, cell)}
+      <p class="note">Click a spec to plan its night. "or" marks alternatives; the first one is used in the planner. Notes: ${C.specs.filter(s => s.sheet.note).map(s => `<b>${esc(czTitle(s))}</b>: ${esc(s.sheet.note)}`).join(' ')}</p>`;
+  }
+  function sectionSituational(C, cell) {
+    return `<h2 class="tier">Situational <small>bring these when the fight calls for them</small></h2>
+      <div class="tablewrap"><table><tbody>${C.situational.map(s => `<tr><td class="name">${esc(s.label)}</td><td class="cz-cell">${cell(s.picks)}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+  function czClick(t) {
+    const el = sel => t.closest(sel);
+    let b;
+    const s = () => czLoad();
+    const put = (lines, preset, tier) => { czSave(lines, preset, tier); cz.swap = null; render(); };
+    if ((b = el('[data-cz-raid]'))) { cz.raid = b.dataset.czRaid; store.set('cz.raid', cz.raid); cz.swap = null; czUrl(); render(); return true; }
+    if ((b = el('[data-cz-spec]'))) {
+      cz.spec = b.dataset.czSpec; store.set('cz.spec', cz.spec); cz.swap = null;
+      if (b.dataset.czGo) { cz.view = 'planner'; location.hash = `#/consumables?raid=${cz.raid}&spec=${cz.spec}`; window.scrollTo(0, 0); } else czUrl();
+      render(); return true;
+    }
+    if ((b = el('[data-cz-tier]'))) { put(czDefault(b.dataset.czTier), s().preset, b.dataset.czTier); return true; }
+    if ((b = el('[data-cz-preset]'))) { const c = s(); put(c.lines.map(l => ({ ...l, qty: null })), b.dataset.czPreset, c.tier); return true; }
+    if ((b = el('[data-cz-step]'))) {
+      const [i, d] = b.dataset.czStep.split(':').map(Number), c = czRows();
+      put(c.lines.map((l, k) => (k === i ? { ...l, qty: Math.max(0, Math.min(999, c.rows[i].qty + d)) } : l)), c.preset, c.tier); return true;
+    }
+    if ((b = el('[data-cz-swapto]'))) { const [i, id] = b.dataset.czSwapto.split(':').map(Number), c = s(); put(c.lines.map((l, k) => (k === i ? PL.swapLine(l, id) : l)), c.preset, c.tier); return true; }
+    if ((b = el('[data-cz-remove]'))) { const i = +b.dataset.czRemove, c = s(); put(c.lines.filter((l, k) => k !== i), c.preset, c.tier); return true; }
+    if ((b = el('[data-cz-swap]'))) { const i = +b.dataset.czSwap; cz.swap = cz.swap === i ? null : i; render(); return true; }
+    if ((b = el('[data-cz-add]'))) { const c = s(), line = PL.addLine(+b.dataset.czAdd); cz.add = ''; if (line) put([...c.lines, line], c.preset, c.tier); return true; }
+    if (t.id === 'czReset') { put(czDefault(s().tier), 'min', s().tier); return true; }
+    return false;
+  }
+  function czUrl() {
+    if (state.tool === 'consumables' && cz.view === 'planner') history.replaceState(null, '', `#/consumables?raid=${cz.raid}&spec=${cz.spec}`);
   }
 
   // ----- deals -----
@@ -781,13 +913,8 @@
       state.sort[tool] = cur[0] === key ? [key, -cur[1]] : [key, ['name', 'y', 'perRep', 'cost', 'buy', 'each', 'min'].includes(key) ? 1 : -1];
       return render();
     }
+    if (state.tool === 'consumables' && czClick(t)) return;
     if ((b = el('[data-prof]'))) { state.prof = +b.dataset.prof; store.set('prof', state.prof); state.limit = PAGE; state.open = null; return render(); }
-    if ((b = el('[data-preset]'))) {
-      const i = +b.dataset.preset;
-      state.amounts = i < 0 ? {} : { ...G.consumables.presets[i].items };
-      store.set('amounts', state.amounts);
-      return render();
-    }
     if (t.id === 'more') { state.limit += PAGE; return render(); }
     if ((b = el('[data-item]'))) { state.mq = itemName(+b.dataset.item); state.onlyDeals = false; state.open = 'm' + b.dataset.item; state.limit = PAGE; return render(); }
     if ((b = el('[data-craft]'))) return openRecipe(+b.dataset.craft);
@@ -807,7 +934,11 @@
     }
     if ((b = el('[data-cart-remove]'))) { delete state.cart[b.dataset.cartRemove]; saveCart(); return render(); }
     if (t.id === 'cartClear') { state.cart = {}; saveCart(); return render(); }
-    if (t.id === 'consumToCart') return addToCart(consumList(), 'Your raid night');
+    if (t.id === 'consumToCart') {
+      const c = czRows(), list = new Map();
+      for (const r of c.rows) if (r.qty > 0) list.set(r.id, { id: r.id, n: r.qty });
+      return addToCart(list, `${czTitle(c.sp)}, ${c.rd.name}`);
+    }
     if (t.id === 'planToCart') {
       const list = new Map();
       for (const x of repPlan(writRows()).picked) { shopping(x.w.item, x.w.q, list); if (state.withWrit) list.set(x.w.id, { id: x.w.id, n: 1 }); }
@@ -815,8 +946,11 @@
     }
     if ((b = el('[data-copy]'))) {
       let name, list;
-      if (state.tool === 'consumables') { name = 'Raid consumables'; list = consumList(); }
-      else if (state.tool === 'crates') { name = 'Shopping list'; list = cartList(); }
+      if (state.tool === 'consumables') {
+        const c = czRows(), str = czStrings(`${czTitle(c.sp)} · ${c.rd.name}`, c.rows);
+        if (!c.rows.some(r => r.qty > 0)) return toast('Nothing to copy yet');
+        return copy(b.dataset.copy === 'text' ? str.text : str.auctionator, b.dataset.copy === 'text' ? 'Shopping list' : 'Auctionator list');
+      } else if (state.tool === 'crates') { name = 'Shopping list'; list = cartList(); }
       else {
         const r = G.recipes.find(r => r.s === state.open);
         if (!r) return;
@@ -847,12 +981,12 @@
     else if (t.id === 'mq') { state.mq = t.value; state.limit = PAGE; state.open = null; render(); }
     else if (t.id === 'crafts') { state.crafts = Math.min(10000, Math.max(1, +t.value || 1)); render(); }
     else if (t.id === 'repTarget') { state.repTarget = Math.max(0, +t.value || 0); store.set('repTarget', state.repTarget); render(); }
-    else if (t.dataset.amount) {
-      const n = Math.min(999, Math.max(0, Math.floor(+t.value || 0)));
-      if (n) amounts()[t.dataset.amount] = n; else delete amounts()[t.dataset.amount];
-      store.set('amounts', state.amounts);
+    else if (t.dataset.czQty) {
+      const i = +t.dataset.czQty, c = czLoad();
+      czSave(c.lines.map((l, k) => (k === i ? { ...l, qty: Math.max(0, Math.min(999, Math.round(+t.value || 0))) } : l)), c.preset, c.tier);
       render();
-    } else if (t.dataset.cartQty) {
+    } else if (t.id === 'czAdd') { cz.add = t.value; render(); }
+    else if (t.dataset.cartQty) {
       state.cart[t.dataset.cartQty] = Math.min(99999, Math.max(1, Math.floor(+t.value || 1)));
       saveCart();
       render();
@@ -865,6 +999,11 @@
       if (t.id === 'noCraft') memo = new Map();
       render();
     } else if (t.id === 'onlyDeals') { state.onlyDeals = t.checked; state.limit = PAGE; render(); }
+    else if (t.id === 'czFlask') { cz.prefs.flask = t.checked; store.set('cz.prefs', cz.prefs); render(); }
+    else if (t.id === 'czHours') {
+      cz.prefs.hours[cz.raid] = Math.max(0.5, Math.min(12, +t.value || PL.raid(cz.raid).hours));
+      store.set('cz.prefs', cz.prefs); render();
+    }
     else if (t.id === 'minProfit') { state.minProfit = +t.value; store.set('minProfit', state.minProfit); render(); }
   });
   $('#houses').addEventListener('click', e => {

@@ -1,171 +1,1955 @@
 {
- "groups": [
-  {
-   "name": "Flasks",
-   "items": [
-    13510,
-    13511,
-    13512,
-    13513
-   ]
-  },
-  {
-   "name": "Elixirs",
-   "items": [
-    13452,
-    9206,
-    13454,
-    9264,
-    21546,
-    17708,
-    13447,
-    13445,
-    3825,
-    9224,
-    12820,
-    20007,
-    20004,
-    9088,
-    9187,
-    9179,
-    8951
-   ]
-  },
-  {
-   "name": "Potions",
-   "items": [
-    13444,
-    13446,
-    13442,
-    5634,
-    9030,
-    3387,
-    20008,
-    13457,
-    13459,
-    13456,
-    13458,
-    13461,
-    13455,
-    2459,
-    9172
-   ]
-  },
-  {
-   "name": "Runes",
-   "items": [
-    12662,
-    20520
-   ]
-  },
-  {
-   "name": "Weapon oils and stones",
-   "items": [
-    20748,
-    20749,
-    12404,
-    12643,
-    18262,
-    3829
-   ]
-  },
-  {
-   "name": "Food",
-   "items": [
-    13931,
-    21023,
-    20452,
-    12218,
-    13928,
-    18254,
-    18045,
-    13934,
-    21217,
-    13935
-   ]
-  },
-  {
-   "name": "Bandages and explosives",
-   "items": [
-    14530,
-    10646,
-    13180,
-    15993,
-    18641
-   ]
-  }
- ],
- "presets": [
-  {
-   "name": "Tank",
-   "items": {
-    "13510": 1,
-    "13452": 2,
-    "13445": 2,
-    "3825": 2,
-    "9206": 2,
-    "13446": 4,
-    "13442": 3,
-    "12404": 4,
-    "21023": 2,
-    "20452": 2,
-    "14530": 4
-   }
-  },
-  {
-   "name": "Melee DPS",
-   "items": {
-    "13452": 2,
-    "9206": 2,
-    "12820": 2,
-    "13442": 4,
-    "13446": 2,
-    "5634": 1,
-    "12404": 4,
-    "18262": 0,
-    "20452": 2,
-    "13928": 0,
-    "10646": 2,
-    "14530": 4
-   }
-  },
-  {
-   "name": "Hunter",
-   "items": {
-    "13452": 2,
-    "13444": 3,
-    "13446": 2,
-    "13928": 2,
-    "20007": 0,
-    "14530": 4
-   }
-  },
-  {
-   "name": "Caster DPS",
-   "items": {
-    "13512": 1,
-    "13454": 2,
-    "13444": 5,
-    "12662": 2,
-    "20749": 2,
-    "20007": 2,
-    "13931": 2,
-    "18254": 0,
-    "14530": 4
-   }
-  },
-  {
-   "name": "Healer",
-   "items": {
-    "13511": 1,
-    "13444": 6,
-    "12662": 2,
-    "20748": 2,
-    "20007": 2,
-    "13931": 2,
-    "14530": 2
-   }
-  }
- ],
- "note": "Role presets are starting lists based on Classic raid habits, per 2 hours of raiding. Edit the amounts to match your raid."
+"source": "Picks from the WoW Forever NA raid consumables cheatsheet by Synthez (v1.4, 30 November 2026), as published on wowforeverna.gg, which draws on WoWSims presets and Wowhead guidance.",
+"raids": [
+{
+"key": "onyxia",
+"name": "Onyxia's Lair",
+"size": 40,
+"bosses": 1,
+"hours": 1,
+"opens": null,
+"extra": [
+{
+"id": 13457,
+"per": "fixed",
+"x": 2
+}
+]
+},
+{
+"key": "barrow",
+"name": "The Barrow Deeps",
+"size": 10,
+"bosses": 8,
+"hours": 2.5,
+"opens": "2026-12-09",
+"extra": []
+},
+{
+"key": "hyjal",
+"name": "Hyjal Summit",
+"size": 20,
+"bosses": 13,
+"hours": 3.5,
+"opens": "2026-12-09",
+"extra": []
+}
+],
+"mix": {
+"10": {
+"tank": 1,
+"healer": 2,
+"melee": 3,
+"ranged": 1,
+"caster": 3
+},
+"20": {
+"tank": 2,
+"healer": 5,
+"melee": 6,
+"ranged": 2,
+"caster": 5
+},
+"40": {
+"tank": 4,
+"healer": 10,
+"melee": 12,
+"ranged": 5,
+"caster": 9
+}
+},
+"roles": {
+"tank": "Tanks",
+"healer": "Healers",
+"melee": "Melee",
+"ranged": "Hunters",
+"caster": "Casters"
+},
+"presets": [
+{
+"key": "min",
+"label": "Bare minimum",
+"mult": 1
+},
+{
+"key": "wipes",
+"label": "A few wipes ×1.5",
+"mult": 1.5
+},
+{
+"key": "prog",
+"label": "Progression ×2",
+"mult": 2
+}
+],
+"classes": {
+"Druid": "#FF7C0A",
+"Hunter": "#AAD372",
+"Mage": "#3FC7EB",
+"Paladin": "#F48CBA",
+"Priest": "#FFFFFF",
+"Rogue": "#FFF468",
+"Shaman": "#0070DD",
+"Warlock": "#8788EE",
+"Warrior": "#C69B6D"
+},
+"situational": [
+{
+"label": "Onyxia's Lair / fire damage",
+"picks": [
+13457
+]
+},
+{
+"label": "Other encounter damage",
+"picks": [
+[
+13456,
+13458,
+13459
+]
+]
+},
+{
+"label": "Enemy type",
+"picks": [
+[
+250955,
+250954,
+9224
+]
+]
+}
+],
+"catalog": [
+[
+13510,
+"Flask of the Titans",
+"flask",
+"flask",
+120
+],
+[
+13512,
+"Flask of Supreme Power",
+"flask",
+"flask",
+120
+],
+[
+13511,
+"Flask of Distilled Wisdom",
+"flask",
+"flask",
+120
+],
+[
+13454,
+"Greater Arcane Elixir",
+"elixir",
+"spell",
+60
+],
+[
+9155,
+"Arcane Elixir",
+"elixir",
+"spell",
+30
+],
+[
+250342,
+"Lesser Arcane Elixir",
+"elixir",
+"spell",
+30
+],
+[
+9264,
+"Elixir of Shadow Power",
+"elixir",
+"shadow",
+30
+],
+[
+6373,
+"Elixir of Fire Power",
+"elixir",
+"fire",
+30
+],
+[
+17708,
+"Elixir of Frost Power",
+"elixir",
+"frost",
+30
+],
+[
+250343,
+"Elixir of Nature Power",
+"elixir",
+"nature",
+30
+],
+[
+21546,
+"Elixir of Holy Power",
+"elixir",
+"holy",
+30
+],
+[
+250337,
+"Elixir of the Owl",
+"elixir",
+"int",
+30
+],
+[
+250338,
+"Elixir of Sages",
+"elixir",
+"int",
+30
+],
+[
+250348,
+"Elixir of the Whale",
+"elixir",
+"int",
+30
+],
+[
+9179,
+"Elixir of Greater Intellect",
+"elixir",
+"int",
+60
+],
+[
+13447,
+"Elixir of the Sages",
+"elixir",
+"int",
+60
+],
+[
+250341,
+"Greater Mageblood Elixir",
+"elixir",
+"mp5",
+30
+],
+[
+250340,
+"Lesser Mageblood Elixir",
+"elixir",
+"mp5",
+30
+],
+[
+250333,
+"Greater Cleric's Elixir",
+"elixir",
+"healing",
+30
+],
+[
+250332,
+"Cleric's Elixir",
+"elixir",
+"healing",
+30
+],
+[
+13452,
+"Elixir of the Mongoose",
+"elixir",
+"agi",
+30
+],
+[
+9187,
+"Elixir of Greater Agility",
+"elixir",
+"agi",
+60
+],
+[
+8949,
+"Elixir of Agility",
+"elixir",
+"agi",
+60
+],
+[
+250328,
+"Elixir of Cunning",
+"elixir",
+"agi",
+30
+],
+[
+8412,
+"Ground Scorpok Assay",
+"elixir",
+"agi",
+60
+],
+[
+250351,
+"Elixir of the Grizzly",
+"elixir",
+"str",
+30
+],
+[
+9206,
+"Elixir of Greater Strength",
+"elixir",
+"str",
+60
+],
+[
+250350,
+"Elixir of Ferocity",
+"elixir",
+"str",
+30
+],
+[
+8410,
+"R.O.I.D.S.",
+"elixir",
+"str",
+60
+],
+[
+12451,
+"Juju Power",
+"elixir",
+"str",
+30
+],
+[
+12820,
+"Winterfall Firewater",
+"elixir",
+"ap",
+20
+],
+[
+12460,
+"Juju Might",
+"elixir",
+"ap",
+10
+],
+[
+250329,
+"Elixir of the Phalanx",
+"elixir",
+"armor",
+30
+],
+[
+13445,
+"Elixir of Greater Defense",
+"elixir",
+"armor",
+60
+],
+[
+250335,
+"Elixir of Greater Fortitude",
+"elixir",
+"health",
+30
+],
+[
+250334,
+"Elixir of Fortitude",
+"elixir",
+"health",
+30
+],
+[
+9088,
+"Gift of Arthas",
+"elixir",
+"gift",
+30
+],
+[
+13933,
+"Lobster Stew",
+"food",
+"food-spell",
+null
+],
+[
+13935,
+"Baked Salmon",
+"food",
+"food-spell",
+null
+],
+[
+6887,
+"Spotted Yellowtail",
+"food",
+"food-spell",
+null
+],
+[
+13931,
+"Nightfin Soup",
+"food",
+"food-spell",
+null
+],
+[
+250072,
+"Swiftstrike Steak",
+"food",
+"food-agi",
+null
+],
+[
+18045,
+"Tender Wolf Steak",
+"food",
+"food-agi",
+null
+],
+[
+13928,
+"Grilled Squid",
+"food",
+"food-agi",
+null
+],
+[
+250071,
+"Steaming Stag Steak",
+"food",
+"food-str",
+null
+],
+[
+20452,
+"Smoked Desert Dumplings",
+"food",
+"food-str",
+null
+],
+[
+250065,
+"Savory Stag Sliders",
+"food",
+"food-str",
+null
+],
+[
+250068,
+"Savory Turtle Stew",
+"food",
+"food-sta",
+null
+],
+[
+17222,
+"Spider Sausage",
+"food",
+"food-sta",
+null
+],
+[
+249870,
+"Sage's Tea",
+"food",
+"food-heal",
+null
+],
+[
+249869,
+"Sunny Tea",
+"food",
+"food-heal",
+null
+],
+[
+13444,
+"Major Mana Potion",
+"potion",
+"caster-pot",
+null
+],
+[
+13443,
+"Superior Mana Potion",
+"potion",
+"caster-pot",
+null
+],
+[
+250937,
+"Major Spellblasting Potion",
+"potion",
+"caster-pot",
+null
+],
+[
+250936,
+"Superior Spellblasting Potion",
+"potion",
+"caster-pot",
+null
+],
+[
+18253,
+"Major Rejuvenation Potion",
+"potion",
+"caster-pot",
+null
+],
+[
+13442,
+"Mighty Rage Potion",
+"potion",
+"phys-pot",
+null
+],
+[
+5633,
+"Great Rage Potion",
+"potion",
+"phys-pot",
+null
+],
+[
+250943,
+"Major Frenzy Potion",
+"potion",
+"phys-pot",
+null
+],
+[
+250942,
+"Superior Frenzy Potion",
+"potion",
+"phys-pot",
+null
+],
+[
+250941,
+"Greater Frenzy Potion",
+"potion",
+"phys-pot",
+null
+],
+[
+13455,
+"Greater Stoneshield Potion",
+"potion",
+"stoneshield",
+null
+],
+[
+4623,
+"Lesser Stoneshield Potion",
+"potion",
+"stoneshield",
+null
+],
+[
+13446,
+"Major Healing Potion",
+"potion",
+"heal",
+null
+],
+[
+3928,
+"Superior Healing Potion",
+"potion",
+"heal",
+null
+],
+[
+5634,
+"Free Action Potion",
+"potion",
+"utility",
+null
+],
+[
+3387,
+"Limited Invulnerability Potion",
+"potion",
+"utility",
+null
+],
+[
+13457,
+"Greater Fire Protection Potion",
+"potion",
+"protection",
+null
+],
+[
+13456,
+"Greater Frost Protection Potion",
+"potion",
+"protection",
+null
+],
+[
+13458,
+"Greater Nature Protection Potion",
+"potion",
+"protection",
+null
+],
+[
+13459,
+"Greater Shadow Protection Potion",
+"potion",
+"protection",
+null
+],
+[
+13461,
+"Greater Arcane Protection Potion",
+"potion",
+"protection",
+null
+],
+[
+250955,
+"Potion of Beast Slaying",
+"potion",
+"slaying",
+null
+],
+[
+250954,
+"Potion of Elemental Purging",
+"potion",
+"slaying",
+null
+],
+[
+9224,
+"Potion of Demon Slaying",
+"potion",
+"slaying",
+null
+],
+[
+12404,
+"Dense Sharpening Stone",
+"weapon",
+"weapon",
+30
+],
+[
+12643,
+"Dense Weightstone",
+"weapon",
+"weapon",
+30
+],
+[
+7964,
+"Solid Sharpening Stone",
+"weapon",
+"weapon",
+30
+],
+[
+7965,
+"Solid Weightstone",
+"weapon",
+"weapon",
+30
+],
+[
+3824,
+"Shadow Oil",
+"weapon",
+"weapon",
+30
+],
+[
+8928,
+"Instant Poison VI",
+"weapon",
+"weapon",
+30
+],
+[
+8985,
+"Deadly Poison IV",
+"weapon",
+"weapon",
+30
+],
+[
+20750,
+"Wizard Oil",
+"weapon",
+"oil",
+30
+],
+[
+20746,
+"Lesser Wizard Oil",
+"weapon",
+"oil",
+30
+],
+[
+20747,
+"Lesser Mana Oil",
+"weapon",
+"oil",
+30
+],
+[
+20745,
+"Minor Mana Oil",
+"weapon",
+"oil",
+30
+],
+[
+12662,
+"Demonic Rune",
+"extra",
+"rune",
+null
+],
+[
+10646,
+"Goblin Sapper Charge",
+"extra",
+"explosive",
+null
+],
+[
+260792,
+"SAF-T Dynamite",
+"extra",
+"explosive",
+null
+],
+[
+12217,
+"Dragonbreath Chili",
+"extra",
+"extra",
+null
+],
+[
+21151,
+"Rumsey Rum Black Label",
+"extra",
+"extra",
+null
+],
+[
+7676,
+"Thistle Tea",
+"extra",
+"extra",
+null
+]
+],
+"specs": [
+{
+"key": "druid-balance",
+"cls": "Druid",
+"name": "Balance",
+"icon": "spell_nature_starfall",
+"role": "caster",
+"sheet": {
+"flask": [
+13512
+],
+"elixirs": [
+13454,
+250343,
+250337,
+250341
+],
+"food": [
+13933
+],
+"potions": [
+[
+13444,
+250937
+]
+],
+"weapon": [
+20750
+],
+"extras": [
+12662,
+260792
+],
+"budget": {
+"elixirs": [
+9155,
+250340
+],
+"food": [
+6887
+],
+"potions": [
+[
+13443,
+250936
+]
+],
+"weapon": [
+20746
+]
+}
+}
+},
+{
+"key": "druid-cat",
+"cls": "Druid",
+"name": "Feral (cat)",
+"icon": "ability_druid_catform",
+"role": "melee",
+"sheet": {
+"flask": [],
+"elixirs": [
+250351,
+250328,
+250329,
+250341
+],
+"ap": [
+[
+12820,
+12460
+],
+12451
+],
+"food": [
+250072
+],
+"potions": [
+[
+13444,
+13442
+]
+],
+"weapon": [
+12643
+],
+"extras": [
+12662,
+10646
+],
+"budget": {
+"elixirs": [
+250340
+],
+"food": [
+18045
+],
+"potions": [
+[
+13443,
+5633
+]
+],
+"weapon": [
+7965
+]
+}
+}
+},
+{
+"key": "druid-bear",
+"cls": "Druid",
+"name": "Feral (bear)",
+"icon": "ability_racial_bearform",
+"role": "tank",
+"sheet": {
+"flask": [
+13510
+],
+"elixirs": [
+9088,
+250351,
+250328,
+250329
+],
+"ap": [
+[
+12820,
+12460
+],
+12451
+],
+"food": [
+250068
+],
+"potions": [
+[
+13455,
+13442
+]
+],
+"weapon": [
+[
+12404,
+12643
+]
+],
+"extras": [
+10646
+],
+"budget": {
+"food": [
+17222
+],
+"potions": [
+[
+4623,
+5633
+]
+],
+"weapon": [
+[
+7964,
+7965
+]
+]
+}
+}
+},
+{
+"key": "druid-resto",
+"cls": "Druid",
+"name": "Restoration",
+"icon": "spell_nature_healingtouch",
+"role": "healer",
+"sheet": {
+"flask": [
+13511
+],
+"elixirs": [
+250333,
+250341
+],
+"opt": [
+250329,
+[
+250337,
+250338,
+250348
+]
+],
+"food": [
+249870
+],
+"potions": [
+13444
+],
+"weapon": [
+20747
+],
+"extras": [
+12662
+],
+"budget": {
+"elixirs": [
+250332,
+250340
+],
+"food": [
+249869
+],
+"potions": [
+13443
+],
+"weapon": [
+20745
+]
+}
+}
+},
+{
+"key": "hunter",
+"cls": "Hunter",
+"name": "All specs",
+"icon": "ability_hunter_aimedshot",
+"role": "ranged",
+"sheet": {
+"flask": [],
+"elixirs": [
+13452,
+250341
+],
+"ap": [
+[
+12820,
+12460
+]
+],
+"food": [
+250072
+],
+"potions": [
+[
+13444,
+250943
+]
+],
+"weapon": [
+12404
+],
+"extras": [
+12662,
+12217,
+10646
+],
+"budget": {
+"elixirs": [
+9187,
+250340
+],
+"food": [
+18045
+],
+"potions": [
+[
+13443,
+250942
+]
+],
+"weapon": [
+7964
+]
+}
+}
+},
+{
+"key": "mage-arcane",
+"cls": "Mage",
+"name": "Arcane",
+"icon": "spell_holy_magicalsentry",
+"role": "caster",
+"sheet": {
+"flask": [
+13512
+],
+"elixirs": [
+13454,
+250348,
+250341
+],
+"food": [
+13935
+],
+"potions": [
+13444
+],
+"weapon": [
+20750
+],
+"extras": [],
+"budget": {
+"elixirs": [
+9155,
+250340
+],
+"food": [
+6887
+],
+"potions": [
+13443
+],
+"weapon": [
+20746
+]
+},
+"note": "Check that Imbue Precision works with an oil before using both."
+}
+},
+{
+"key": "mage-fire",
+"cls": "Mage",
+"name": "Fire",
+"icon": "spell_fire_flamebolt",
+"role": "caster",
+"sheet": {
+"flask": [
+13512
+],
+"elixirs": [
+13454,
+250348,
+250341,
+6373
+],
+"food": [
+13935
+],
+"potions": [
+13444
+],
+"weapon": [
+20750
+],
+"extras": [],
+"budget": {
+"elixirs": [
+9155,
+250340
+],
+"food": [
+6887
+],
+"potions": [
+13443
+],
+"weapon": [
+20746
+]
+},
+"note": "Check that Imbue Precision works with an oil before using both."
+}
+},
+{
+"key": "mage-frost",
+"cls": "Mage",
+"name": "Frost",
+"icon": "spell_frost_frostbolt02",
+"role": "caster",
+"sheet": {
+"flask": [
+13512
+],
+"elixirs": [
+13454,
+250348,
+250341,
+17708
+],
+"food": [
+13935
+],
+"potions": [
+13444
+],
+"weapon": [
+20750
+],
+"extras": [],
+"budget": {
+"elixirs": [
+9155,
+250340
+],
+"food": [
+6887
+],
+"potions": [
+13443
+],
+"weapon": [
+20746
+]
+},
+"note": "Frost Power if you can get it. Check that Imbue Precision works with an oil before using both."
+}
+},
+{
+"key": "paladin-holy",
+"cls": "Paladin",
+"name": "Holy",
+"icon": "spell_holy_holybolt",
+"role": "healer",
+"sheet": {
+"flask": [],
+"elixirs": [
+250333,
+250341
+],
+"opt": [
+250329,
+[
+250337,
+250338,
+250348
+]
+],
+"food": [
+249870
+],
+"potions": [
+13444
+],
+"weapon": [
+20747
+],
+"extras": [],
+"budget": {
+"elixirs": [
+250332,
+250340
+],
+"food": [
+249869
+],
+"potions": [
+13443
+],
+"weapon": [
+20745
+]
+}
+}
+},
+{
+"key": "paladin-prot",
+"cls": "Paladin",
+"name": "Protection",
+"icon": "spell_holy_devotionaura",
+"role": "tank",
+"sheet": {
+"flask": [
+13512
+],
+"elixirs": [
+21546,
+13454,
+250329,
+250341,
+13452
+],
+"ap": [
+[
+12820,
+12460
+]
+],
+"food": [
+13935
+],
+"potions": [
+13455
+],
+"weapon": [
+20750
+],
+"extras": [
+12662,
+10646
+],
+"budget": {
+"elixirs": [
+9155,
+250340,
+9187
+],
+"food": [
+6887
+],
+"potions": [
+4623
+],
+"weapon": [
+20746
+]
+}
+}
+},
+{
+"key": "paladin-ret",
+"cls": "Paladin",
+"name": "Retribution",
+"icon": "spell_holy_auraoflight",
+"role": "melee",
+"sheet": {
+"flask": [
+13512
+],
+"elixirs": [
+21546,
+13454,
+250329,
+250341,
+13452
+],
+"ap": [
+[
+12820,
+12460
+],
+12451
+],
+"food": [
+13933
+],
+"potions": [
+[
+250937,
+13444
+]
+],
+"weapon": [
+3824
+],
+"extras": [
+12662,
+10646,
+12217
+],
+"budget": {
+"elixirs": [
+9155,
+250340,
+9187
+],
+"food": [
+6887
+],
+"potions": [
+[
+250936,
+13443
+]
+]
+}
+}
+},
+{
+"key": "priest-holy",
+"cls": "Priest",
+"name": "Holy / Discipline",
+"icon": "spell_holy_holybolt",
+"role": "healer",
+"sheet": {
+"flask": [],
+"elixirs": [
+250333,
+250341
+],
+"opt": [
+[
+250337,
+250338,
+250348
+]
+],
+"food": [
+249870
+],
+"potions": [
+13444
+],
+"weapon": [
+20747
+],
+"extras": [
+12662
+],
+"budget": {
+"elixirs": [
+250332,
+250340
+],
+"food": [
+249869
+],
+"potions": [
+13443
+],
+"weapon": [
+20745
+]
+}
+}
+},
+{
+"key": "priest-shadow",
+"cls": "Priest",
+"name": "Shadow",
+"icon": "spell_shadow_shadowwordpain",
+"role": "caster",
+"sheet": {
+"flask": [
+13512
+],
+"elixirs": [
+9264,
+13454,
+250341,
+250337,
+250335
+],
+"food": [
+13935
+],
+"potions": [
+[
+13444,
+250937
+]
+],
+"weapon": [
+20750
+],
+"extras": [
+12662
+],
+"budget": {
+"elixirs": [
+9155,
+250340
+],
+"food": [
+6887
+],
+"potions": [
+[
+13443,
+250936
+]
+],
+"weapon": [
+20746
+]
+}
+}
+},
+{
+"key": "rogue",
+"cls": "Rogue",
+"name": "All specs",
+"icon": "ability_rogue_eviscerate",
+"role": "melee",
+"sheet": {
+"flask": [],
+"elixirs": [
+13452,
+250335,
+9206
+],
+"ap": [
+[
+12820,
+12460
+],
+12451
+],
+"food": [
+250072
+],
+"potions": [
+250943
+],
+"weapon": [
+8928,
+8985
+],
+"extras": [
+7676,
+12217
+],
+"budget": {
+"elixirs": [
+9187
+],
+"food": [
+18045
+],
+"potions": [
+250942
+]
+},
+"note": "Grizzly + Greater Agility is an alternative kit. Poisons go on separate weapons; a stone is an alternative."
+}
+},
+{
+"key": "shaman-ele",
+"cls": "Shaman",
+"name": "Elemental",
+"icon": "spell_nature_lightning",
+"role": "caster",
+"sheet": {
+"flask": [
+13512
+],
+"elixirs": [
+250343,
+13454,
+250338,
+250341,
+250335
+],
+"food": [
+13935
+],
+"potions": [
+13444
+],
+"weapon": [
+20750
+],
+"extras": [
+12662
+],
+"budget": {
+"elixirs": [
+9155,
+250340
+],
+"food": [
+6887
+],
+"potions": [
+13443
+],
+"weapon": [
+20746
+]
+}
+}
+},
+{
+"key": "shaman-enh",
+"cls": "Shaman",
+"name": "Enhancement",
+"icon": "spell_nature_lightningshield",
+"role": "melee",
+"sheet": {
+"flask": [
+13512
+],
+"elixirs": [
+250343,
+13454,
+250351,
+250341,
+9187
+],
+"ap": [
+[
+12820,
+12460
+],
+12451
+],
+"food": [
+[
+250071,
+20452
+]
+],
+"potions": [
+13444
+],
+"weapon": [
+12404
+],
+"extras": [
+12662,
+12217
+],
+"budget": {
+"elixirs": [
+9155,
+250340
+],
+"food": [
+250065
+],
+"potions": [
+13443
+],
+"weapon": [
+7964
+]
+},
+"note": "Check that a stone works with your weapon imbues."
+}
+},
+{
+"key": "shaman-resto",
+"cls": "Shaman",
+"name": "Restoration",
+"icon": "spell_nature_magicimmunity",
+"role": "healer",
+"sheet": {
+"flask": [],
+"elixirs": [
+250333,
+250341
+],
+"opt": [
+250329,
+[
+250337,
+250338,
+250348
+]
+],
+"food": [
+249870
+],
+"potions": [
+13444
+],
+"weapon": [
+20747
+],
+"extras": [],
+"budget": {
+"elixirs": [
+250332,
+250340
+],
+"food": [
+249869
+],
+"potions": [
+13443
+],
+"weapon": [
+20745
+]
+}
+}
+},
+{
+"key": "warlock-affliction",
+"cls": "Warlock",
+"name": "Affliction",
+"icon": "spell_shadow_deathcoil",
+"role": "caster",
+"sheet": {
+"flask": [
+13512
+],
+"elixirs": [
+13454,
+9264
+],
+"food": [
+13935
+],
+"potions": [
+[
+250937,
+13444
+]
+],
+"weapon": [
+20750
+],
+"extras": [
+12662
+],
+"budget": {
+"elixirs": [
+9155
+],
+"food": [
+6887
+],
+"potions": [
+[
+250936,
+13443
+]
+],
+"weapon": [
+20746
+]
+},
+"note": "Spellstone can stand in for the oil."
+}
+},
+{
+"key": "warlock-demonology",
+"cls": "Warlock",
+"name": "Demonology",
+"icon": "spell_shadow_metamorphosis",
+"role": "caster",
+"sheet": {
+"flask": [
+13512
+],
+"elixirs": [
+13454,
+9264
+],
+"food": [
+13935
+],
+"potions": [
+[
+250937,
+13444
+]
+],
+"weapon": [
+20750
+],
+"extras": [
+12662
+],
+"budget": {
+"elixirs": [
+9155
+],
+"food": [
+6887
+],
+"potions": [
+[
+250936,
+13443
+]
+],
+"weapon": [
+20746
+]
+},
+"note": "Spellstone can stand in for the oil."
+}
+},
+{
+"key": "warlock-demo-fire",
+"cls": "Warlock",
+"name": "Demonology (Fire)",
+"icon": "spell_fire_immolation",
+"role": "caster",
+"sheet": {
+"flask": [
+13512
+],
+"elixirs": [
+13454,
+6373
+],
+"food": [
+13935
+],
+"potions": [
+[
+250937,
+13444
+]
+],
+"weapon": [
+20750
+],
+"extras": [
+12662
+],
+"budget": {
+"elixirs": [
+9155
+],
+"food": [
+6887
+],
+"potions": [
+[
+250936,
+13443
+]
+],
+"weapon": [
+20746
+]
+},
+"note": "Firestone can stand in for the oil."
+}
+},
+{
+"key": "warlock-destruction",
+"cls": "Warlock",
+"name": "Destruction",
+"icon": "spell_shadow_rainoffire",
+"role": "caster",
+"sheet": {
+"flask": [
+13512
+],
+"elixirs": [
+13454,
+6373
+],
+"food": [
+13935
+],
+"potions": [
+[
+250937,
+13444
+]
+],
+"weapon": [
+20750
+],
+"extras": [
+12662
+],
+"budget": {
+"elixirs": [
+9155
+],
+"food": [
+6887
+],
+"potions": [
+[
+250936,
+13443
+]
+],
+"weapon": [
+20746
+]
+},
+"note": "Firestone can stand in for the oil."
+}
+},
+{
+"key": "warrior-dps",
+"cls": "Warrior",
+"name": "Arms / Fury",
+"icon": "ability_warrior_innerrage",
+"role": "melee",
+"sheet": {
+"flask": [
+13510
+],
+"elixirs": [
+250351,
+9187,
+250329
+],
+"ap": [
+[
+12820,
+12460
+],
+12451
+],
+"food": [
+[
+250071,
+20452
+]
+],
+"potions": [
+13442
+],
+"weapon": [
+[
+12404,
+12643
+]
+],
+"extras": [
+12217,
+21151,
+10646
+],
+"budget": {
+"food": [
+250065
+],
+"potions": [
+5633
+],
+"weapon": [
+[
+7964,
+7965
+]
+]
+},
+"note": "Alternative kit: Mongoose + Greater Strength + Phalanx. R.O.I.D.S. or Ground Scorpok Assay where allowed. Potion of Demon Slaying against demons."
+}
+},
+{
+"key": "warrior-prot",
+"cls": "Warrior",
+"name": "Protection",
+"icon": "ability_warrior_defensivestance",
+"role": "tank",
+"sheet": {
+"flask": [
+13510
+],
+"elixirs": [
+250351,
+9187,
+250329,
+9088
+],
+"ap": [
+[
+12820,
+12460
+],
+12451
+],
+"food": [
+[
+250071,
+20452
+]
+],
+"potions": [
+[
+13442,
+250943,
+13455
+]
+],
+"weapon": [
+[
+12404,
+12643
+]
+],
+"extras": [
+12217,
+21151,
+10646
+],
+"budget": {
+"food": [
+250065
+],
+"potions": [
+5633
+],
+"weapon": [
+[
+7964,
+7965
+]
+]
+},
+"note": "Alternative kit: Mongoose + Greater Strength + Phalanx. R.O.I.D.S. or Ground Scorpok Assay where allowed. Potion of Demon Slaying against demons."
+}
+}
+]
 }
