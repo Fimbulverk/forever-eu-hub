@@ -12,8 +12,8 @@
   const AH_CUT = 0.05;
   const PAGE = 100;
   const TIERS = { 75: 'Journeyman', 125: 'Expert', 200: 'Artisan' };
-  const TOOLS = ['market', 'crafting', 'crates', 'consumables', 'deals', 'watchlist'];
-  const TITLES = { market: 'Market', crafting: 'Crafting prices', crates: 'Crates & Writs', consumables: 'Raid consumables', deals: 'Deals', watchlist: 'Watchlist' };
+  const TOOLS = ['market', 'professions', 'crafting', 'crates', 'consumables', 'deals', 'watchlist'];
+  const TITLES = { market: 'Market', professions: 'Professions', crafting: 'Crafting prices', crates: 'Crates & Writs', consumables: 'Raid consumables', deals: 'Deals', watchlist: 'Watchlist' };
   const NA = '<span class="muted">n/a</span>';
 
   function money(c) {
@@ -81,6 +81,8 @@
     mq: '',
     onlyDeals: false,
     priced: store.get('priced', true),
+    forever: store.get('forever', true),
+    lvlMin: '', lvlMax: '', slot: store.get('slot', ''),
     noCraft: store.get('noCraft', false),
     sub: 'crates',
     sort: {
@@ -337,19 +339,24 @@
   // ---------- routing and rendering ----------
   function route(quiet) {
     const m = location.hash.match(/^#\/([a-z]+)(?:\/([a-z]+))?/);
+    const qs = new URLSearchParams(location.hash.split('?')[1] || '');
     const t = m && TOOLS.includes(m[1]) ? m[1] : 'market';
     if (t !== state.tool) { state.open = null; state.limit = PAGE; }
     state.tool = t;
     if (t === 'crates') state.sub = m && ['crates', 'writs', 'rep', 'list'].includes(m[2]) ? m[2] : 'crates';
     if (t === 'consumables') {
       cz.view = m && m[2] === 'cheatsheet' ? 'cheatsheet' : 'planner';
-      const qs = new URLSearchParams(location.hash.split('?')[1] || '');
       if (G && G.consumables.raids.some(r => r.key === qs.get('raid'))) cz.raid = qs.get('raid');
       if (G && G.consumables.specs.some(x => x.key === qs.get('spec'))) cz.spec = qs.get('spec');
       cz.swap = null;
     }
+    if (t === 'professions') {
+      lv.prof = G && m && m[2] ? pidOf(m[2]) : null;
+      lv.from = Math.max(1, Math.min(299, +qs.get('from') || 1));
+      lv.to = Math.max(lv.from + 1, Math.min(300, +qs.get('to') || 300));
+    }
     document.querySelectorAll('#nav a[data-tool]').forEach(a => a.setAttribute('aria-current', a.dataset.tool === t ? 'page' : 'false'));
-    document.title = `${TITLES[t]} · Forever EU Hub`;
+    document.title = `${t === 'professions' && lv.prof && G ? G.profs[lv.prof] + ' leveling' : TITLES[t]} · Forever EU Hub`;
     if (!quiet) { render(); window.scrollTo(0, 0); }
   }
   const go = path => { if (location.hash === '#/' + path) route(); else location.hash = '#/' + path; };
@@ -374,7 +381,7 @@
     renderStatus();
     const keep = document.activeElement && document.activeElement.id;
     const pos = keep && document.activeElement.selectionStart;
-    const views = { market: viewMarket, crafting: viewCraft, crates: viewCrates, consumables: viewConsum, deals: viewDeals, watchlist: viewWatch };
+    const views = { market: viewMarket, professions: viewProfessions, crafting: viewCraft, crates: viewCrates, consumables: viewConsum, deals: viewDeals, watchlist: viewWatch };
     $('#main').innerHTML = views[state.tool]();
     if (keep && $('#main #' + keep)) {
       const el = $('#' + keep);
@@ -461,13 +468,217 @@
         : `<p class="state">${Object.keys(P).length ? 'No items match.' : priceError ? '' : 'Loading prices…'}</p>`}`;
   }
 
+  // ----- professions: leveling guides -----
+  const PROF_ORDER = [171, 164, 333, 202, 165, 197, 185, 129];
+  const slugOf = pid => G.profs[pid].toLowerCase().replace(/[^a-z]/g, '');
+  const pidOf = slug => PROF_ORDER.find(p => slugOf(p) === slug) || null;
+  const lv = {
+    prof: null,
+    from: 1, to: 300,
+    mode: store.get('lv.mode', 'fast'),
+    sellAH: store.get('lv.sellAH', false),
+    skipVendor: store.get('lv.skipVendor', false),
+    charFaction: store.get('lv.faction', 'Horde'),
+    skip: store.get('lv.skip', {}),
+    cache: new Map(),
+  };
+  const lvFaction = () => (state.faction === 'Alliance' || state.faction === 'Horde' ? state.faction : lv.charFaction);
+  const lvPrice = {
+    ahMin: id => ahMin(id),
+    ahMedian: id => (P[id] ? P[id][3] : null),
+    unit: id => unit(id),
+  };
+  function lvPlan(pid, from, to) {
+    const key = [pid, from, to, lv.mode, lv.sellAH, lv.skipVendor, lvFaction(), state.noCraft, (lv.skip[pid] || []).join('.'), PT, state.realm, state.faction].join('|');
+    if (!lv.cache.has(key)) {
+      if (lv.cache.size > 60) lv.cache.clear();
+      lv.cache.set(key, window.ForeverLeveling.plan(G, {
+        prof: pid, from, to, faction: lvFaction()[0], mode: lv.mode, sellAH: lv.sellAH, skipVendor: lv.skipVendor,
+        skip: new Set(lv.skip[pid] || []), ahCut: AH_CUT,
+      }, lvPrice));
+    }
+    return lv.cache.get(key);
+  }
+  const zoneName = z => (G.learn.zones[z] || '');
+  const sideOk = s => !s || s === 'AH' || s.includes(lvFaction()[0]);
+  function sourceLine(st) {
+    const c = st.c, l = c.learn, at = ` · learnable at ${c.L}`;
+    const differs = l.Lx ? ` <span class="tag warn" title="Naowh Forever says ${l.Lx[0]}, the game or Forever Profiteer says ${l.Lx[1]}; the plan uses ${c.L}">sources differ</span>` : '';
+    if (c.acq.kind === 'start') return 'Known from the start';
+    if (c.acq.kind === 'trainer') return `Trainer, ${money(c.acq.cost)}${c.L > 1 ? at : ''}${differs}`;
+    const rname = `<button class="link" data-item="${l.ri}">${esc(itemName(l.ri))}</button>`;
+    if (c.acq.kind === 'vendor') {
+      const vs = (l.v || []).filter(v => sideOk(v[1])).slice(0, 3).map(v => `${esc(v[0])} (${esc(zoneName(v[2]))} ${v[3]}, ${v[4]})`).join('; ');
+      return `Recipe from a vendor, ${money(c.acq.cost)} · ${rname}${at}${differs}${vs ? `<br><span class="muted">Sold by ${vs}</span>` : ''}`;
+    }
+    const origin = l.src === 'drop' ? (l.bo ? `drops from ${l.bo.slice(0, 2).map(b => esc(b[0])).join(', ')}` : l.wd ? `a world drop (level ${l.wd}+)` : 'a drop')
+      : l.src === 'quest' ? (l.qu ? `quest reward: ${l.qu.slice(0, 2).map(q => esc(q[0])).join(', ')}` : 'a quest reward')
+      : l.src === 'vendor' ? 'sold by vendors of the other faction' : '';
+    return `Recipe from the auction house, ${money(c.acq.cost)} · ${rname}${at}${differs}${origin ? `<br><span class="muted">Otherwise ${origin}</span>` : ''}`;
+  }
+  function lvShopping(plan) {
+    const list = new Map();
+    for (const st of plan.steps) {
+      for (const p of st.c.parts) shopping(p.id, p.n * st.crafts, list);
+      if (st.acqCost && st.c.acq.kind === 'ah') { const x = list.get(st.c.learn.ri) || { id: st.c.learn.ri, n: 0, src: 'ah' }; x.n += 1; list.set(st.c.learn.ri, x); }
+    }
+    return list;
+  }
+  function zoneBar(c, a, b) {
+    // colours of the skill range a..b for one recipe: orange, yellow, green, grey
+    const w = Math.max(1, b - a), seg = (lo, hi) => Math.max(0, Math.min(b, hi) - Math.max(a, lo)) / w * 100;
+    const green = Math.floor((c.y + c.g) / 2);
+    const o = seg(-1e9, c.y), y = seg(c.y, green), g = seg(green, c.g);
+    return `linear-gradient(90deg, var(--sk-o) 0 ${o}%, var(--sk-y) ${o}% ${o + y}%, var(--sk-g) ${o + y}% ${o + y + g}%, var(--sk-x) ${o + y + g}% 100%)`;
+  }
+  function viewProfessions() {
+    if (!Object.keys(P).length) return `${hero('Professions', 'The cheapest way to level each profession from 1 to 300, from the recipes and the auction house on your realm, every hour.')}<p class="state">${priceError ? esc(priceError) : 'Loading prices…'}</p>`;
+    return lv.prof ? viewGuide(lv.prof) : viewProfCards();
+  }
+  function lvFactionPicker() {
+    if (state.faction === 'Alliance' || state.faction === 'Horde') return '';
+    return `<div class="seg" role="group" aria-label="Your faction">${['Alliance', 'Horde'].map(f => `<button data-lv-faction="${f}" aria-pressed="${lv.charFaction === f}">${f}</button>`).join('')}</div>`;
+  }
+  function viewProfCards() {
+    const cards = PROF_ORDER.map(pid => {
+      const pl = lvPlan(pid, 1, 300);
+      return `<a class="card prof-card" href="#/professions/${slugOf(pid)}">
+        <h3>${esc(G.profs[pid])}</h3>
+        <div class="prof-total">${money(pl.totals.total)}</div>
+        <p class="sub">1–${pl.reached} · ≈ ${num(pl.totals.crafts)} crafts${pl.complete ? '' : ' · <span class="neg">no route past ' + pl.reached + '</span>'}</p>
+        <span class="link">Leveling guide →</span></a>`;
+    }).join('');
+    return `${hero('Professions', 'The cheapest way to level each profession from 1 to 300, worked out from the recipes and the auction house on your realm every hour.')}
+      <div class="bar">${lvFactionPicker()}<span class="muted">Recipes and vendors for ${esc(lvFaction())}. Totals take off what a vendor pays for what you make.</span></div>
+      <div class="cards prof-cards">${cards}</div>
+      <p class="note">${esc(G.learn.credit)}</p>`;
+  }
+  function viewGuide(pid) {
+    const pl = lvPlan(pid, lv.from, lv.to);
+    const T = pl.totals, name = G.profs[pid], sellWord = lv.sellAH ? 'Sells for' : 'Vendors for';
+    const routeSeg = `<div class="seg" role="group" aria-label="Route">
+      <button data-lv-mode="fast" aria-pressed="${lv.mode === 'fast'}" title="The fewest crafts and the least money">Fastest &amp; cheapest</button>
+      <button data-lv-mode="profit" aria-pressed="${lv.mode === 'profit'}" title="Crafts extra where the results sell for more than they cost">Slower, more profit</button></div>`;
+    const controls = `<div class="bar">${routeSeg}
+      <label class="check">Skill <input type="number" class="qty" id="lvFrom" min="1" max="299" value="${lv.from}"> → <input type="number" class="qty" id="lvTo" min="2" max="300" value="${lv.to}"></label>
+      ${lvFactionPicker()}</div>
+      <div class="bar">
+      <label class="check"><input type="checkbox" id="lvSellAH" ${lv.sellAH ? 'checked' : ''}> Count selling what I make on the auction house</label>
+      <label class="check" title="Leave out recipes whose pattern you would have to buy from a vendor: only trainer recipes and patterns sold on the auction house"><input type="checkbox" id="lvSkipVendor" ${lv.skipVendor ? 'checked' : ''}> Skip vendor patterns (no trips to buy recipes)</label>
+      <label class="check"><input type="checkbox" id="noCraft" ${state.noCraft ? 'checked' : ''}> Buy every material (don't craft them)</label></div>`;
+    const tabs = `<nav class="subtabs" aria-label="Profession">${PROF_ORDER.map(p => `<a href="#/professions/${slugOf(p)}" aria-current="${p === pid ? 'page' : 'false'}">${esc(G.profs[p])}</a>`).join('')}</nav>`;
+    const figs = `<div class="figures lv-figs">
+      <div class="figure lv-total"><div class="k">${T.total < 0 ? 'Earns' : 'Total'}, skill ${pl.from}–${pl.reached}</div><div class="v">${money(Math.abs(T.total))}</div></div>
+      <div class="figure"><div class="k">Materials</div><div class="v">${money(T.materials)}</div></div>
+      <div class="figure"><div class="k">Recipes</div><div class="v">${money(T.recipes)}</div></div>
+      <div class="figure"><div class="k">Training</div><div class="v">${money(T.training)}</div></div>
+      <div class="figure"><div class="k">${sellWord}</div><div class="v">${money(T.resale)}</div></div>
+      <div class="figure"><div class="k">Crafts</div><div class="v">≈ ${num(T.crafts)}</div></div></div>`;
+    const span = Math.max(1, pl.to - pl.from);
+    const bar = `<div class="lv-bar" aria-hidden="true">${pl.steps.map(s => `<a href="#step-${s.from}" class="lv-seg" style="left:${(s.from - pl.from) / span * 100}%;width:${(s.to - s.from) / span * 100}%;background:${zoneBar(s.c, s.from, s.to)}" title="${s.from}–${s.to}: ${esc(s.c.r.n)}, about ${s.crafts} crafts"></a>`).join('')}
+      ${pl.ranks.map(k => `<span class="lv-rank" style="left:${(k.skill - pl.from) / span * 100}%" title="${esc(k.name)} at ${k.skill}"></span>`).join('')}</div>
+      <div class="lv-ticks"><span>${pl.from}</span>${pl.ranks.map(k => `<span style="left:${(k.skill - pl.from) / span * 100}%">${k.skill} · ${esc(k.name.split(' ')[0])}${k.cost ? ' ' + moneyText(k.cost) : ''}</span>`).join('')}<span class="end">${pl.to}</span></div>`;
+    const rankRow = k => `<li class="lv-rankrow"><b>${k.skill}</b> Learn ${esc(k.name)}${k.cost ? ` · ${money(k.cost)}` : ''}${k.item ? ` · from the book ${esc(itemName(k.item))}` : ''}${k.quest ? ` · from the quest ${esc(k.quest)}` : ''}${k.level ? ` · character level ${k.level}` : ''} · <span class="muted">needed to go past ${k.prevCap}</span></li>`;
+    const ranksLeft = pl.ranks.slice();
+    const steps = pl.steps.map(st => {
+      let pre = '';
+      while (ranksLeft.length && ranksLeft[0].prevCap < st.to) pre += rankRow(ranksLeft.shift());
+      const c = st.c, r = c.r;
+      const mats = c.parts.map(p => `<li>${itemHtml(p.id, num(p.n * st.crafts))}<span class="muted"> · ${money(p.u.c)} each${p.u.src === 'vendor' ? ' (vendor)' : p.u.src === 'craft' ? ' (craft it)' : ''}</span></li>`).join('');
+      return `${pre}<li class="lv-step" id="step-${st.from}">
+        <div class="lv-range"><b>${st.from}</b><span>to ${st.to}</span></div>
+        <div class="lv-body">
+          <div class="lv-head">${r.o ? itemHtml(r.o) : `<span class="item"><span>${esc(r.n)}</span></span>`}${r.q > 1 ? `<span class="tag">makes ${r.q}</span>` : ''}<span class="lv-crafts">≈ ${num(st.crafts)} crafts</span>
+            <button class="btn small" data-lv-skip="${r.s}">Skip this recipe</button></div>
+          <p class="lv-src">${sourceLine(st)} · <span class="muted">grey at ${c.g}</span></p>
+          <ul class="lv-mats">${mats}</ul>
+        </div>
+        <div class="lv-money"><div><span>Cost</span>${money(st.matCost + st.acqCost)}</div><div><span>${sellWord}</span>${money(st.resale)}</div><div><span>Net</span>${money(st.net + st.acqCost)}</div></div>
+      </li>`;
+    }).join('') + ranksLeft.map(rankRow).join('');
+    const skipped = (lv.skip[pid] || []);
+    const shop = lvShopping(pl);
+    const shopRows = [...shop.values()].map(x => ({ ...x, b: buy(x.id) })).sort((a, b) => (b.b ? b.b.c * b.n : 0) - (a.b ? a.b.c * a.n : 0));
+    const shopHtml = shopRows.length ? `<div class="tablewrap"><table><thead><tr><th>Item</th><th class="num">How many</th><th class="num">Each</th><th>Where</th><th class="num">Total</th></tr></thead><tbody>
+      ${shopRows.map(x => `<tr><td class="name">${itemHtml(x.id)}</td><td class="num">${num(x.n)}</td><td class="num">${money(x.b && x.b.c)}</td><td>${x.b ? (x.b.src === 'vendor' ? 'vendor' : 'auction house') : '<span class="neg">not available</span>'}</td><td class="num">${money(x.b && x.b.c * x.n)}</td></tr>`).join('')}</tbody></table></div>` : '';
+    return `${hero(`${esc(name)} leveling`, 'What to craft at each skill, what to buy and what it all costs, priced from your auction house every hour.')}
+      ${tabs}${controls}
+      ${pl.complete ? '' : `<p class="state err">No recipe you can get covers skill ${pl.reached} onwards with today's prices. Try "Count selling", allow vendor patterns, or check another auction house.</p>`}
+      ${figs}
+      ${skipped.length ? `<p class="note">Skipped: ${skipped.map(s => `<button class="link" data-lv-unskip="${s}">${esc((G.recipes.find(r => r.s === s) || {}).n || s)} ✕</button>`).join(', ')}</p>` : ''}
+      <h2 class="tier">Leveling path <small>${pl.steps.length} steps · ${esc(lvFaction())} recipes and vendors</small></h2>
+      ${bar}
+      <ol class="lv-steps">${steps}</ol>
+      <h2 class="tier">Shopping list <small>${shopRows.filter(x => x.b && x.b.src !== 'vendor').length} to buy on the auction house, ${shopRows.filter(x => x.b && x.b.src === 'vendor').length} from vendors</small></h2>
+      <div class="bar"><button class="btn primary" data-copy="auctionator">Copy for Auctionator</button><button class="btn" data-copy="text">Copy as text</button><button class="btn" id="lvToCart">+ Add to shopping list</button></div>
+      ${shopHtml}
+      <details class="panel lv-how"><summary><h3>How the plan is worked out</h3></summary>
+        <p>Each recipe gives a skill point every craft below its yellow skill, then with a chance of (grey − skill) ÷ (grey − yellow), and nothing from grey on. A step's crafts are the expected number over its range, rounded up. The plan is the cheapest chain of steps from your skill to your target: each step pays for its recipe once and for its materials, minus what the results sell for to a vendor${lv.sellAH ? ' or on the auction house (the lower of the lowest listing and the median, less the 5% cut), whichever pays more' : ''}.</p>
+        <p>${lv.mode === 'fast' ? `"Fastest &amp; cheapest" counts every craft as ${window.ForeverLeveling.TIME_COST} copper of your time and never as a profit, so it avoids long stretches of low-chance crafting.` : `"Slower, more profit" counts what each craft earns, so it keeps crafting recipes that sell for more than they cost, as long as the skill-up chance stays at ${Math.round(window.ForeverLeveling.PROFIT_MIN_CHANCE * 100)}% or more. Whether the auction house buys that many is up to the market.`} Materials are bought at the market price, from a vendor where that is cheaper${state.noCraft ? '' : ', or crafted where that is cheaper still'}. Recipes come from a trainer, a vendor of your faction or the auction house, whichever is cheapest; specialization recipes and those with a cooldown are left out. Ranks are trained when the cap needs them.</p>
+        <p>${esc(G.learn.credit)} Trainer prices can be lower with reputation.</p>
+      </details>`;
+  }
+  function lvClick(t) {
+    const el = sel => t.closest(sel);
+    let b;
+    const drop = () => { lv.cache.clear(); render(); };
+    if ((b = el('[data-lv-mode]'))) { lv.mode = b.dataset.lvMode; store.set('lv.mode', lv.mode); render(); return true; }
+    if ((b = el('[data-lv-faction]'))) { lv.charFaction = b.dataset.lvFaction; store.set('lv.faction', lv.charFaction); render(); return true; }
+    if ((b = el('[data-lv-skip]'))) { const s = +b.dataset.lvSkip; (lv.skip[lv.prof] = lv.skip[lv.prof] || []).push(s); store.set('lv.skip', lv.skip); drop(); return true; }
+    if ((b = el('[data-lv-unskip]'))) { const s = +b.dataset.lvUnskip; lv.skip[lv.prof] = (lv.skip[lv.prof] || []).filter(x => x !== s); store.set('lv.skip', lv.skip); drop(); return true; }
+    if (t.id === 'lvToCart') { const pl = lvPlan(lv.prof, lv.from, lv.to); addToCart(lvShopping(pl), `${G.profs[lv.prof]} ${pl.from}–${pl.reached}`); return true; }
+    if ((b = el('[data-copy]')) && lv.prof) {
+      const pl = lvPlan(lv.prof, lv.from, lv.to), list = lvShopping(pl);
+      for (const x of list.values()) { const u = buy(x.id); x.src = u ? u.src : 'none'; }
+      const s = listStrings(`${G.profs[lv.prof]} ${pl.from}-${pl.reached}`, list);
+      copy(b.dataset.copy === 'text' ? s.text : s.auctionator, b.dataset.copy === 'text' ? 'Shopping list' : 'Auctionator list');
+      return true;
+    }
+    return false;
+  }
+  function lvInput(t) {
+    if (t.id !== 'lvFrom' && t.id !== 'lvTo') return false;
+    clearTimeout(lvInput.timer);
+    lvInput.timer = setTimeout(() => {
+      const f = Math.max(1, Math.min(299, Math.floor(+$('#lvFrom').value || 1)));
+      const to = Math.max(f + 1, Math.min(300, Math.floor(+$('#lvTo').value || 300)));
+      lv.from = f; lv.to = to;
+      history.replaceState(null, '', `#/professions/${slugOf(lv.prof)}${f > 1 || to < 300 ? `?from=${f}&to=${to}` : ''}`);
+      render();
+    }, 500);
+    return true;
+  }
+
   // ----- crafting -----
+  const SLOTS = { head: [1], neck: [2], shoulder: [3], shirt: [4], chest: [5, 20], waist: [6], legs: [7], feet: [8], wrist: [9], hands: [10], finger: [11], trinket: [12], back: [16], 'one-hand': [13, 21, 22], 'two-hand': [17], shield: [14], 'off-hand': [23], ranged: [15, 25, 26], bag: [18], tabard: [19] };
+  const SLOT_NAMES = { head: 'Head', neck: 'Neck', shoulder: 'Shoulder', shirt: 'Shirt', chest: 'Chest', waist: 'Waist', legs: 'Legs', feet: 'Feet', wrist: 'Wrist', hands: 'Hands', finger: 'Finger', trinket: 'Trinket', back: 'Back', 'one-hand': 'One-hand', 'two-hand': 'Two-hand', shield: 'Shield', 'off-hand': 'Held in off-hand', ranged: 'Ranged', bag: 'Bag', tabard: 'Tabard' };
+  function learnText(r) {
+    const l = G.learn.recipes[r.s];
+    if (!l) return '<span class="muted">Not listed as a WoW Forever recipe.</span>';
+    const at = l.L > 1 ? ` at skill ${l.L}` : '';
+    if (l.src === 'start') return 'Known as soon as you learn the profession.';
+    if (l.src === 'trainer' || l.src === 'teacher') return `From a trainer${at}, ${money(l.tc || 0)}${l.tf && l.tf !== 'AH' ? ` (${l.tf === 'A' ? 'Alliance' : 'Horde'} only)` : ''}${l.tn ? `: ${l.tn.map(t => `${esc(t[0])} (${esc(G.learn.zones[t[2]] || '')})`).join(', ')}` : ''}.${l.spec ? ' Needs the specialization.' : ''}`;
+    const rn = l.ri ? `<button class="link" data-item="${l.ri}">${esc(itemName(l.ri))}</button>` : 'its recipe';
+    const parts = [];
+    if (l.v && l.v.length) parts.push(`sold by ${l.v.slice(0, 4).map(v => `${esc(v[0])} (${esc(G.learn.zones[v[2]] || '')}${v[1] === 'AH' ? '' : `, ${v[1] === 'A' ? 'Alliance' : 'Horde'}`})`).join(', ')} for ${money(l.rp || 0)}`);
+    if (l.bo) parts.push(`drops from ${l.bo.slice(0, 3).map(b => esc(b[0])).join(', ')}`);
+    else if (l.wd) parts.push(`a world drop from level ${l.wd}`);
+    if (l.qu) parts.push(`quest reward: ${l.qu.slice(0, 2).map(q => esc(q[0])).join(', ')}`);
+    const ah = l.ri != null ? ahMin(l.ri) : null;
+    if (ah != null) parts.push(`on the auction house now for ${money(ah)}`);
+    return `Learned from ${rn}${at}${parts.length ? ': ' + parts.join('; ') : ''}.${l.spec ? ' Needs the specialization.' : ''}`;
+  }
   function craftRows() {
     const q = state.q.trim().toLowerCase();
     const rows = [];
     for (const r of G.recipes) {
       if (state.prof && r.p !== state.prof) continue;
       if (q && !r.n.toLowerCase().includes(q)) continue;
+      if (state.forever && !G.learn.recipes[r.s]) continue;
+      const it = r.o ? G.items[r.o] || [] : [];
+      if (state.slot && !(SLOTS[state.slot] || []).includes(it[8])) continue;
+      if (state.lvlMin !== '' && (it[7] || 0) < +state.lvlMin) continue;
+      if (state.lvlMax !== '' && (it[7] || 0) > +state.lvlMax) continue;
       const rc = recipeCost(r, new Set(r.o ? [r.o] : []));
       const cost = rc.cost == null ? null : rc.cost / r.q;
       const ah = r.o ? ahMarket(r.o) : null;
@@ -510,7 +721,13 @@
         <label class="check"><input type="checkbox" id="priced" ${state.priced ? 'checked' : ''}> Only recipes with prices</label>
         <label class="check"><input type="checkbox" id="noCraft" ${state.noCraft ? 'checked' : ''}> I don't craft materials</label>
       </div>
-      <p class="note">${num(rows.length)} of ${num(G.recipes.length)} recipes. Skill shows where the recipe turns yellow and grey. Prices are per item made; "AH price" is the market price and profit uses the lowest listing after a 5% cut.</p>
+      <details class="lv-filter"${state.slot || state.lvlMin !== '' || state.lvlMax !== '' || !state.forever ? ' open' : ''}><summary>Filter by level &amp; gear slot <span class="muted">optional</span></summary>
+        <div class="bar">
+          <label class="field"><span>Gear slot</span><select id="slot"><option value="">Any</option>${Object.entries(SLOT_NAMES).map(([k, n]) => `<option value="${k}"${state.slot === k ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+          <label class="field"><span>Required level</span><span><input type="number" class="qty" id="lvlMin" min="0" max="60" placeholder="from" value="${esc(state.lvlMin)}"> – <input type="number" class="qty" id="lvlMax" min="0" max="60" placeholder="to" value="${esc(state.lvlMax)}"></span></label>
+          <label class="check"><input type="checkbox" id="forever" ${state.forever ? 'checked' : ''}> Only recipes in WoW Forever</label>
+        </div></details>
+      <p class="note">${num(rows.length)} of ${num(state.forever ? Object.keys(G.learn.recipes).length : G.recipes.length)} recipes. Skill shows where the recipe turns yellow and grey. Prices are per item made; "AH price" is the market price and profit uses the lowest listing after a 5% cut.</p>
       ${rows.length ? `<div class="tablewrap"><table>
         <thead><tr>${th('craft', 'name', 'Recipe')}${th('craft', 'y', 'Skill', 1)}${th('craft', 'cost', 'Craft cost', 1)}${th('craft', 'ah', 'AH price', 1)}${th('craft', 'diff', 'Cheaper to')}${th('craft', 'profit', 'Profit if sold', 1)}${th('craft', 'sold', 'Sold / day', 1)}</tr></thead>
         <tbody>${body}</tbody></table></div>
@@ -531,6 +748,7 @@
         <tbody>${rowsHtml}<tr class="total"><td>${n} craft${n > 1 ? 's' : ''}, makes ${num(r.q * n)}</td><td></td><td></td><td class="num">${money(x.rc.cost == null ? null : x.rc.cost * n)}</td></tr></tbody>
       </table>${extra}
       <p class="note">Materials tagged "craft" are cheaper to make yourself; the shopping list replaces them with their own materials.</p>
+      <p class="note"><b>Where to learn it:</b> ${learnText(r)}</p>
       ${r.o ? deHtml(r.o) + chartHtml(r.o) : ''}</div>
       <div class="side">
         <label>Number of crafts <input type="number" id="crafts" min="1" max="10000" value="${n}"></label>
@@ -914,9 +1132,15 @@
       return render();
     }
     if (state.tool === 'consumables' && czClick(t)) return;
+    if (state.tool === 'professions' && lvClick(t)) return;
     if ((b = el('[data-prof]'))) { state.prof = +b.dataset.prof; store.set('prof', state.prof); state.limit = PAGE; state.open = null; return render(); }
     if (t.id === 'more') { state.limit += PAGE; return render(); }
-    if ((b = el('[data-item]'))) { state.mq = itemName(+b.dataset.item); state.onlyDeals = false; state.open = 'm' + b.dataset.item; state.limit = PAGE; return render(); }
+    if ((b = el('[data-item]'))) {
+      state.mq = itemName(+b.dataset.item); state.onlyDeals = false; state.limit = PAGE;
+      if (state.tool !== 'market') { go('market'); }
+      state.open = 'm' + b.dataset.item;
+      return render();
+    }
     if ((b = el('[data-craft]'))) return openRecipe(+b.dataset.craft);
     if ((b = el('[data-cart-item]'))) return addToCart(new Map([[+b.dataset.cartItem, { id: +b.dataset.cartItem, n: 1 }]]), itemName(+b.dataset.cartItem));
     if ((b = el('[data-cart-recipe]'))) {
@@ -977,6 +1201,8 @@
   });
   main.addEventListener('input', e => {
     const t = e.target;
+    if (state.tool === 'professions' && lvInput(t)) return;
+    if (t.id === 'lvlMin' || t.id === 'lvlMax') { state[t.id] = t.value === '' ? '' : String(Math.max(0, Math.min(60, Math.floor(+t.value || 0)))); state.limit = PAGE; state.open = null; render(); return; }
     if (t.id === 'q') { state.q = t.value; state.limit = PAGE; state.open = null; render(); }
     else if (t.id === 'mq') { state.mq = t.value; state.limit = PAGE; state.open = null; render(); }
     else if (t.id === 'crafts') { state.crafts = Math.min(10000, Math.max(1, +t.value || 1)); render(); }
@@ -994,11 +1220,16 @@
   });
   main.addEventListener('change', e => {
     const t = e.target;
-    if (['priced', 'withWrit', 'liquid', 'noCraft'].includes(t.id)) {
+    if (t.id === 'slot') { state.slot = t.value; store.set('slot', t.value); state.limit = PAGE; state.open = null; render(); return; }
+    if (['priced', 'withWrit', 'liquid', 'noCraft', 'forever'].includes(t.id)) {
       state[t.id] = t.checked; store.set(t.id, t.checked); state.limit = PAGE;
       if (t.id === 'noCraft') memo = new Map();
       render();
     } else if (t.id === 'onlyDeals') { state.onlyDeals = t.checked; state.limit = PAGE; render(); }
+    else if (t.id === 'lvSellAH' || t.id === 'lvSkipVendor') {
+      const k = t.id === 'lvSellAH' ? 'sellAH' : 'skipVendor';
+      lv[k] = t.checked; store.set('lv.' + k, t.checked); lv.cache.clear(); render();
+    }
     else if (t.id === 'czFlask') { cz.prefs.flask = t.checked; store.set('cz.prefs', cz.prefs); render(); }
     else if (t.id === 'czHours') {
       cz.prefs.hours[cz.raid] = Math.max(0.5, Math.min(12, +t.value || PL.raid(cz.raid).hours));
