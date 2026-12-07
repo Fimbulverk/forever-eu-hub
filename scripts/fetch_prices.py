@@ -3,7 +3,7 @@ history and sales estimates, and write the data files the site reads.
 
 Site output (site/data/):
   prices/houses.json     index: scan time and size of each house
-  prices/<house>.json    {"t": epoch, "p": {itemId: [min, market, qty, median, avg7, soldPerDay]},
+  prices/<house>.json    {"t": epoch, "p": {itemId: [min, market, qty, median, avg7, soldPerDay, auctions]},
                           "d": {itemId: [units, cost]}}            (copper per unit)
   hist/<house>.json      {"days": [...], "m": {itemId: [...]}, "s": {itemId: [...]}}  last 30 days
   items.json             {itemId: [name, iconFileId, quality, vendorSell, itemLevel, classId, equippable]}
@@ -211,7 +211,7 @@ def summarise(listings, hist):
         else:
             per_day = -1
         market = market_price(rows)
-        prices[item] = [rows[0][0], market, total, median, avg7, per_day]
+        prices[item] = [rows[0][0], market, total, median, avg7, per_day, len(rows)]
         if len(rows) >= 5:
             limit = (avg7 or market) * DEAL_AT
             units = cost = 0

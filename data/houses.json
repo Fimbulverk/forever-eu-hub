@@ -11,11 +11,13 @@
   },
   {
    "key": "c",
-   "name": "Roleplay (unconfirmed)"
+   "name": "RP",
+   "unsure": true
   },
   {
    "key": "d",
-   "name": "Roleplay PvP (unconfirmed)"
+   "name": "RP-PvP",
+   "unsure": true
   }
  ],
  "houses": [

@@ -3,6 +3,7 @@
 Auction house tools for World of Warcraft: Forever, EU region.
 Live site: https://fimbulverk.github.io/forever-eu-hub/
 
+- **Market:** every item on the selected auction house with its lowest and usual price, amount for sale, number of auctions and sales per day, plus movers.
 - **Crafting prices:** craft cost against the auction house price for every recipe, with a shopping list.
 - **Crates & Writs:** the cheapest fill for each Waylaid Crate, cost per Merchant's Favor, and cost per reputation for each Craftsman's Writ.
 - **Raid consumables:** what a raid night costs at today's prices.
