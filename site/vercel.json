@@ -2,5 +2,14 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     { "source": "/data/:path*", "destination": "https://fimbulverk.github.io/forever-eu-hub/data/:path*" }
+  ],
+  "headers": [
+    {
+      "source": "/data/:path*",
+      "headers": [
+        { "key": "x-vercel-enable-rewrite-caching", "value": "1" },
+        { "key": "CDN-Cache-Control", "value": "max-age=300" }
+      ]
+    }
   ]
 }
