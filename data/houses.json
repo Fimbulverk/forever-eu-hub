@@ -1,0 +1,83 @@
+{
+ "ruleset": 2,
+ "realms": [
+  {
+   "key": "a",
+   "name": "Realm group A"
+  },
+  {
+   "key": "b",
+   "name": "Realm group B"
+  },
+  {
+   "key": "c",
+   "name": "Realm group C"
+  },
+  {
+   "key": "d",
+   "name": "Realm group D"
+  }
+ ],
+ "houses": [
+  {
+   "id": 110,
+   "realm": "a",
+   "faction": "Alliance"
+  },
+  {
+   "id": 113,
+   "realm": "a",
+   "faction": "Horde"
+  },
+  {
+   "id": 116,
+   "realm": "a",
+   "faction": "Blackwater"
+  },
+  {
+   "id": 111,
+   "realm": "b",
+   "faction": "Alliance"
+  },
+  {
+   "id": 114,
+   "realm": "b",
+   "faction": "Horde"
+  },
+  {
+   "id": 117,
+   "realm": "b",
+   "faction": "Blackwater"
+  },
+  {
+   "id": 119,
+   "realm": "c",
+   "faction": "Alliance"
+  },
+  {
+   "id": 120,
+   "realm": "c",
+   "faction": "Horde"
+  },
+  {
+   "id": 121,
+   "realm": "c",
+   "faction": "Blackwater"
+  },
+  {
+   "id": 123,
+   "realm": "d",
+   "faction": "Alliance"
+  },
+  {
+   "id": 124,
+   "realm": "d",
+   "faction": "Horde"
+  },
+  {
+   "id": 125,
+   "realm": "d",
+   "faction": "Blackwater"
+  }
+ ]
+}

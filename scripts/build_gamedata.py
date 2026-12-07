@@ -1,0 +1,137 @@
+"""Build site/data/gamedata.json from WoW Forever client tables (wago.tools CSV exports).
+
+Usage: build_gamedata.py [csv_dir]
+Without csv_dir the tables for the newest Forever build are downloaded from wago.tools.
+Game facts only: recipes, reagents, item names, icons and vendor sell prices.
+"""
+import csv
+import io
+import json
+import os
+import sys
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "site", "data", "gamedata.json")
+STATIC = os.path.join(ROOT, "data")
+TABLES = ["SkillLineAbility", "SpellReagents", "SpellEffect", "SpellName", "ItemSparse", "Item", "SpellCooldowns"]
+PROFS = {
+    171: "Alchemy", 164: "Blacksmithing", 333: "Enchanting", 202: "Engineering",
+    165: "Leatherworking", 197: "Tailoring", 185: "Cooking", 129: "First Aid", 186: "Mining",
+}
+CREATE_ITEM = 24
+UA = {"User-Agent": "forever-eu-hub (github.com/Fimbulverk/forever-eu-hub)"}
+
+csv.field_size_limit(10 ** 9)
+
+
+def http(url):
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=180) as r:
+        return r.read()
+
+
+def load_tables(csv_dir):
+    build = None
+    if csv_dir:
+        p = os.path.join(csv_dir, "build.txt")
+        if os.path.exists(p):
+            build = open(p, encoding="utf-8-sig").read().strip()
+        read = lambda t: open(os.path.join(csv_dir, t + ".csv"), encoding="utf-8-sig", newline="").read()
+    else:
+        builds = json.loads(http("https://wago.tools/api/builds"))["wowf"]
+        build = sorted(builds, key=lambda b: b["created_at"])[-1]["version"]
+        read = lambda t: http(f"https://wago.tools/db2/{t}/csv?build={build}").decode("utf-8-sig")
+    return build, {t: list(csv.DictReader(io.StringIO(read(t)))) for t in TABLES}
+
+
+def main():
+    build, T = load_tables(sys.argv[1] if len(sys.argv) > 1 else None)
+    names = {int(r["ID"]): r["Display_lang"] for r in T["ItemSparse"]}
+    sparse = {int(r["ID"]): r for r in T["ItemSparse"]}
+    icons = {int(r["ID"]): int(r["IconFileDataID"] or 0) for r in T["Item"]}
+    spell_names = {int(r["ID"]): r["Name_lang"] for r in T["SpellName"]}
+    reagents = {}
+    for r in T["SpellReagents"]:
+        rs = [(int(r[f"Reagent_{i}"]), int(r[f"ReagentCount_{i}"])) for i in range(8)]
+        rs = [(a, b) for a, b in rs if a > 0 and b > 0]
+        if rs:
+            reagents[int(r["SpellID"])] = rs
+    creates = {}
+    for r in T["SpellEffect"]:
+        if int(r["Effect"]) == CREATE_ITEM and int(r["EffectItemType"] or 0) > 0:
+            sid = int(r["SpellID"])
+            if sid not in creates or int(r["EffectIndex"]) < creates[sid][2]:
+                creates[sid] = (int(r["EffectItemType"]), max(1, round(float(r["EffectBasePointsF"] or 1))), int(r["EffectIndex"]))
+    cooldown = {}
+    for r in T["SpellCooldowns"]:
+        cd = max(int(r.get("RecoveryTime") or 0), int(r.get("CategoryRecoveryTime") or 0))
+        if cd >= 3600_000:
+            cooldown[int(r["SpellID"])] = cd // 1000
+
+    recipes, seen, used = [], set(), set()
+    for r in T["SkillLineAbility"]:
+        prof = int(r["SkillLine"])
+        sid = int(r["Spell"])
+        if prof not in PROFS or sid in seen or sid not in reagents:
+            continue
+        seen.add(sid)
+        out, qty = (creates[sid][0], creates[sid][1]) if sid in creates else (0, 1)
+        if not out and prof != 333:
+            continue
+        name = spell_names.get(sid) or names.get(out) or f"Spell {sid}"
+        rec = {
+            "s": sid, "n": name, "p": prof,
+            "y": int(r["TrivialSkillLineRankLow"] or 0), "g": int(r["TrivialSkillLineRankHigh"] or 0),
+            "o": out, "q": qty, "r": [list(x) for x in reagents[sid]],
+        }
+        if sid in cooldown:
+            rec["cd"] = cooldown[sid]
+        recipes.append(rec)
+        used.update(i for i, _ in reagents[sid])
+        if out:
+            used.add(out)
+            if out not in names:
+                names[out] = name
+
+    def load(name, default):
+        p = os.path.join(STATIC, name)
+        return json.load(open(p, encoding="utf-8")) if os.path.exists(p) else default
+
+    vendor = {int(k): v for k, v in load("vendor.json", {}).items()}
+    crates = load("crates.json", {"crates": [], "rewards": {}})
+    writs = load("writs.json", [])
+    consumables = load("consumables.json", {"groups": [], "presets": []})
+    for c in crates["crates"]:
+        used.add(c["id"])
+        used.update(i for _, i in c["f"])
+    for w in writs:
+        used.update([w["id"], w["item"]])
+    for g in consumables["groups"]:
+        used.update(g["items"])
+    used.update(vendor)
+
+    items = {}
+    for i in sorted(used):
+        sp = sparse.get(i)
+        items[i] = [
+            names.get(i) or f"Item {i}",
+            icons.get(i, 0),
+            int(sp["OverallQualityID"]) if sp else 1,
+            int(sp["SellPrice"]) if sp else 0,
+        ]
+    recipes.sort(key=lambda x: (x["p"], x["y"], x["n"]))
+    out = {
+        "build": build, "profs": PROFS, "items": items, "recipes": recipes, "vendor": vendor,
+        "crates": crates, "writs": writs, "consumables": consumables,
+    }
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    json.dump(out, open(OUT, "w", encoding="utf-8"), separators=(",", ":"), ensure_ascii=False)
+    print(f"build {build}: {len(recipes)} recipes, {len(items)} items, {os.path.getsize(OUT)//1024} KB")
+    by = {}
+    for r in recipes:
+        by[PROFS[r['p']]] = by.get(PROFS[r['p']], 0) + 1
+    print(by)
+
+
+if __name__ == "__main__":
+    main()
