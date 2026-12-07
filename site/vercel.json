@@ -1,0 +1,6 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    { "source": "/data/:path*", "destination": "https://fimbulverk.github.io/forever-eu-hub/data/:path*" }
+  ]
+}
