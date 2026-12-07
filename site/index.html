@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Forever EU Hub: auction house tools for WoW Forever EU</title>
-<meta name="description" content="The WoW Forever auction house in Europe: every item's price, crafting costs, Waylaid Crates, Craftsman's Writs, raid consumables and deals, from hourly Blizzard data.">
+<meta name="description" content="The WoW Forever auction house in Europe: every item's price and history, crafting profit, profession leveling, every recipe's source, Waylaid Crates, Merchant's Favor, raid consumables and deals, from hourly Blizzard data.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -12,18 +12,20 @@
 </head>
 <body>
 <header class="topbar">
-  <a class="brand" href="#/market"><span class="mark" aria-hidden="true">EU</span>Forever EU Hub</a>
+  <a class="brand" href="#/home"><span class="mark" aria-hidden="true">EU</span>Forever EU Hub</a>
   <nav id="nav" aria-label="Tools">
     <a href="#/market" data-tool="market">Market</a>
     <a href="#/professions" data-tool="professions">Professions</a>
-    <a href="#/crafting" data-tool="crafting">Crafting Prices</a>
-    <a href="#/crates" data-tool="crates">Crates &amp; Writs</a>
+    <a href="#/crafting" data-tool="crafting">Crafting</a>
+    <a href="#/profit" data-tool="profit">Profit</a>
+    <a href="#/recipes" data-tool="recipes">Recipes</a>
+    <a href="#/crates" data-tool="crates">Crates &amp; Favor</a>
     <a href="#/consumables" data-tool="consumables">Raid Consumables</a>
     <a href="#/deals" data-tool="deals">Deals</a>
     <a href="#/watchlist" data-tool="watchlist">Watchlist</a>
   </nav>
   <div class="tools">
-    <label class="gsearch"><span class="sr">Search items</span><input type="search" id="gsearch" placeholder="Search items" autocomplete="off"><kbd>/</kbd></label>
+    <div class="gsearch"><label><span class="sr">Search items and recipes</span><input type="search" id="gsearch" placeholder="Search items and recipes" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="gsPop" aria-autocomplete="list"></label><kbd>/</kbd><div class="gs-pop" id="gsPop" role="listbox" hidden></div></div>
     <a class="cartlink" href="#/crates/list" aria-label="Shopping list">List <span class="count" id="cartCount" hidden>0</span></a>
   </div>
 </header>
@@ -35,10 +37,11 @@
 </div>
 
 <footer class="foot">
-  <p>Prices come from Blizzard's Game Data API, about once an hour. "Market" is the average price of the cheapest 15% of the quantity on sale. Crafting costs use the cheaper of buying or crafting each material. Sale profit assumes a 5% auction house cut. "Sold / day" is estimated from listings that disappear between scans.</p>
+  <p>Prices come from Blizzard's Game Data API, about once an hour. "Market" is the average price of the cheapest 15% of the quantity on sale. Crafting costs use the cheaper of buying or crafting each material. Sale profit takes off the auction house cut: 5% at a faction house, 15% at Blackwater. "Sold / day" is estimated from listings that disappear between scans.</p>
   <p>A community project, not affiliated with or endorsed by Blizzard Entertainment. World of Warcraft is a trademark of Blizzard Entertainment, Inc. · <a href="https://github.com/Fimbulverk/forever-eu-hub">Source on GitHub</a></p>
 </footer>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="tip" id="tip" hidden></div>
 <script src="planner.js"></script>
 <script src="leveling.js"></script>
 <script src="app.js"></script>

@@ -9,11 +9,11 @@
     get(k, d) { try { const v = localStorage.getItem('feh.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('feh.' + k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } },
   };
-  const AH_CUT = 0.05;
   const PAGE = 100;
   const TIERS = { 75: 'Journeyman', 125: 'Expert', 200: 'Artisan' };
-  const TOOLS = ['market', 'professions', 'crafting', 'crates', 'consumables', 'deals', 'watchlist'];
-  const TITLES = { market: 'Market', professions: 'Professions', crafting: 'Crafting prices', crates: 'Crates & Writs', consumables: 'Raid consumables', deals: 'Deals', watchlist: 'Watchlist' };
+  const TOOLS = ['market', 'professions', 'crafting', 'profit', 'recipes', 'crates', 'consumables', 'deals', 'watchlist'];
+  const PAGES = ['home', 'item', ...TOOLS];
+  const TITLES = { home: 'Home', item: 'Item', profit: 'Profit right now', recipes: 'Recipe collection', market: 'Market', professions: 'Professions', crafting: 'Crafting prices', crates: 'Crates & Writs', consumables: 'Raid consumables', deals: 'Deals', watchlist: 'Watchlist' };
   const NA = '<span class="muted">n/a</span>';
 
   function money(c) {
@@ -61,6 +61,7 @@
   let G = null;             // game data
   let H = null;             // houses index
   let P = {};               // prices of the selected house: id -> [min, market, qty, median, avg7, soldPerDay, auctions]
+  let U = {};               // items not listed right now: id -> [usual price, days since it was listed]
   let D = {};               // deals of the selected house: id -> [units, cost]
   let PT = 0;               // scan time of the selected house
   let ITEMS = {};           // every item seen on an auction house
@@ -73,7 +74,8 @@
   let memo = new Map();
 
   const state = {
-    tool: 'market',
+    tool: 'home',
+    item: 0,
     realm: store.get('realm', null),
     faction: store.get('faction', 'Horde'),
     prof: store.get('prof', 0),
@@ -87,6 +89,7 @@
     sub: 'crates',
     sort: {
       market: ['qty', -1], craft: ['y', 1], writs: ['perRep', 1],
+      profit: ['profit', -1], recipes: ['L', 1], favor: ['skill', 1],
       under: ['profit', -1], vend: ['profit', -1], de: ['profit', -1], gap: ['profit', -1],
     },
     liquid: store.get('liquid', true),
@@ -106,9 +109,10 @@
     const img = it[1]
       ? `<img loading="lazy" alt="" onerror="this.style.visibility='hidden'" src="https://render.worldofwarcraft.com/forever-eu/icons/56/${it[1]}.jpg">`
       : '<img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">';
-    return `<span class="item iq${it[2]}">${img}${count != null ? `<span class="x">${count}×</span>` : ''}<span class="q${it[2]}">${esc(it[0])}</span></span>`;
+    return `<span class="item iq${it[2]}" data-tip="${id}">${img}${count != null ? `<span class="x">${count}×</span>` : ''}<span class="q${it[2]}">${esc(it[0])}</span></span>`;
   }
 
+  const cut = (f = state.faction) => (H && H.cut && H.cut[f] != null ? H.cut[f] : 0.05);
   const ahMarket = id => (P[id] ? P[id][1] : null);
   const ahMin = id => (P[id] ? P[id][0] : null);
   const ahQty = id => (P[id] ? P[id][2] : 0);
@@ -119,7 +123,9 @@
   function buy(id) {
     const v = G.vendor[id], a = ahMarket(id);
     if (v != null && (a == null || v <= a)) return { c: v, src: 'vendor' };
-    return a != null ? { c: a, src: 'ah' } : null;
+    if (a != null) return { c: a, src: 'ah' };
+    // sold out right now: price it at what it usually went for, and say so
+    return U[id] ? { c: U[id][0], src: 'usual', days: U[id][1] } : null;
   }
   function recipeCost(r, stack) {
     let cost = 0;
@@ -170,7 +176,8 @@
   }
   const srcTag = u => !u ? '<span class="tag warn">no price</span>'
     : u.src === 'craft' ? '<span class="tag craft">craft</span>'
-    : u.src === 'vendor' ? '<span class="tag">vendor</span>' : '';
+    : u.src === 'vendor' ? '<span class="tag">vendor</span>'
+    : u.src === 'usual' ? '<span class="tag warn" title="Not listed right now: priced at what it usually went for">sold out</span>' : '';
 
   // ---------- shopping list ----------
   function updateCartBadge() {
@@ -198,18 +205,15 @@
     const it = info(id), T = G.disenchant;
     if (!it || !T || !T.green) return null;
     const q = it[2], ilvl = it[4], cls = it[5];
-    if (!it[6] || q < 2 || q > 4 || ilvl < 5 || (cls !== 2 && cls !== 4)) return null;
+    if (!it[6] || q < 2 || q > 4 || ilvl < 5 || (cls !== 2 && cls !== 4) || it[8] === 4 || it[8] === 19 || (T.exclude || []).includes(+id)) return null;
     const band = t => t.find(b => ilvl >= b[0] && ilvl <= b[1]);
     let outs;
-    if (q === 2) {
+    if (q === 2 || (q === 3 && ilvl <= (T.blueAsGreenTo || 0))) {
       const b = band(T.green);
       if (!b) return null;
-      const weapon = cls === 2;
-      outs = [
-        { id: b[2][0], ch: weapon ? b[3][3] : b[2][3], lo: b[2][1], hi: b[2][2] },
-        { id: b[3][0], ch: weapon ? b[2][3] : b[3][3], lo: b[3][1], hi: b[3][2] },
-      ];
-      if (b[4]) outs.push({ id: b[4][0], ch: b[4][3], lo: b[4][1], hi: b[4][2] });
+      const weapon = cls === 2, dust = (weapon ? b[11] : b[9]) / 100, ess = (weapon ? b[12] : b[10]) / 100;
+      outs = [{ id: b[2], ch: dust, lo: b[3], hi: b[4] }, { id: weapon && b[13] ? b[13] : b[5], ch: ess, lo: b[6], hi: b[7] }];
+      if (b[8]) outs.push({ id: b[8], ch: Math.max(0, Math.round((1 - dust - ess) * 100) / 100), lo: 1, hi: 1 });
     } else if (q === 3) {
       const b = band(T.blue);
       if (!b) return null;
@@ -273,17 +277,18 @@
     if (!PT) { el.textContent = 'Loading prices…'; return; }
     const stale = (Date.now() / 1000 - PT) / 3600 > 3;
     const when = new Date(PT * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
-    el.innerHTML = `<strong>Europe · ${esc(realmName(h.realm))} · ${esc(h.faction)}</strong> · updated ${when} UTC <span class="${stale ? 'stale' : ''}">(${ago(PT)})</span> · ${num(Object.keys(P).length)} items in ${num(h.listings)} auctions · from Blizzard${(H.realms.find(r => r.key === h.realm) || {}).unsure ? ' · <span class="stale">which roleplay realm this is has not been confirmed</span>' : ''}`;
+    el.innerHTML = `<strong>Europe · ${esc(realmName(h.realm))} · ${esc(h.faction)}</strong> · updated ${when} UTC <span class="${stale ? 'stale' : ''}">(${ago(PT)})</span> · ${num(Object.keys(P).length)} items in ${num(h.listings)} auctions · from Blizzard`;
   }
   async function loadPrices() {
     const h = currentHouse();
-    P = {}; D = {}; PT = 0; memo = new Map(); priceError = null;
+    P = {}; D = {}; U = {}; PT = 0; memo = new Map(); priceError = null;
     renderStatus();
     if (!h) { priceError = 'No price data for this auction house yet.'; render(); return; }
     try {
       const d = await getJson(`data/prices/${h.id}.json`);
       if (currentHouse() !== h) return;
-      P = d.p; D = d.d || {}; PT = d.t;
+      P = d.p; D = d.d || {}; U = d.u || {}; PT = d.t;
+      memo = new Map(); lv.cache.clear();   // anything priced while the prices were still loading is stale
     } catch (e) {
       priceError = 'Prices could not be loaded. Try again in a few minutes.';
     }
@@ -306,9 +311,13 @@
   function buildPickers() {
     if (!H.houses.some(h => h.realm === state.realm)) state.realm = (H.realms.find(r => H.houses.some(h => h.realm === r.key)) || {}).key;
     if (!currentHouse()) state.faction = (H.houses.find(h => h.realm === state.realm) || {}).faction;
-    $('#houses').innerHTML = H.realms.map(r => ['Alliance', 'Horde', 'Blackwater']
-      .map(f => H.houses.find(h => h.realm === r.key && h.faction === f)).filter(Boolean)
-      .map(h => `<button class="pill" data-realm="${esc(h.realm)}" data-f="${h.faction}" aria-pressed="${h.realm === state.realm && h.faction === state.faction}">${esc(r.name)} · ${h.faction}</button>`).join('')).join('');
+    const realms = H.realms.filter(r => H.houses.some(h => h.realm === r.key));
+    const has = (realm, f) => H.houses.some(h => h.realm === realm && h.faction === f);
+    $('#houses').innerHTML = `<div class="seg2" role="group" aria-label="Realm type">${realms.map(r => {
+      const f = has(r.key, state.faction) ? state.faction : (H.houses.find(h => h.realm === r.key) || {}).faction;
+      return `<button data-realm="${esc(r.key)}" data-f="${esc(f)}" aria-pressed="${r.key === state.realm}">${esc(r.name)}</button>`;
+    }).join('')}</div><div class="seg2" role="group" aria-label="Auction house">${['Alliance', 'Horde', 'Blackwater'].filter(f => has(state.realm, f))
+      .map(f => `<button data-realm="${esc(state.realm)}" data-f="${f}" class="f-${f.toLowerCase()}" aria-pressed="${f === state.faction}">${f}</button>`).join('')}</div>`;
   }
   async function init() {
     try {
@@ -321,6 +330,8 @@
       if (r.o) { if (!byOut.has(r.o)) byOut.set(r.o, []); byOut.get(r.o).push(r); }
       for (const [id] of r.r) { if (!usedIn.has(id)) usedIn.set(id, []); usedIn.get(id).push(r); }
     }
+    G.favor = G.favor || { rows: [], other: [], vendors: {}, source: '' };
+    buildLookups();
     try {
       H = await getJson('data/prices/houses.json');
     } catch (e) {
@@ -338,12 +349,14 @@
 
   // ---------- routing and rendering ----------
   function route(quiet) {
-    const m = location.hash.match(/^#\/([a-z]+)(?:\/([a-z]+))?/);
+    const m = location.hash.match(/^#\/([a-z]+)(?:\/([a-z0-9]+))?/);
     const qs = new URLSearchParams(location.hash.split('?')[1] || '');
-    const t = m && TOOLS.includes(m[1]) ? m[1] : 'market';
-    if (t !== state.tool) { state.open = null; state.limit = PAGE; }
+    let t = m && PAGES.includes(m[1]) ? m[1] : 'home';
+    if (t === 'item' && !(+m[2] > 0)) t = 'market';
+    if (t !== state.tool || (t === 'item' && +m[2] !== state.item)) { state.open = null; state.limit = PAGE; }
     state.tool = t;
-    if (t === 'crates') state.sub = m && ['crates', 'writs', 'rep', 'list'].includes(m[2]) ? m[2] : 'crates';
+    if (t === 'item') state.item = +m[2];
+    if (t === 'crates') state.sub = m && ['crates', 'writs', 'rep', 'favor', 'list'].includes(m[2]) ? m[2] : 'crates';
     if (t === 'consumables') {
       cz.view = m && m[2] === 'cheatsheet' ? 'cheatsheet' : 'planner';
       if (G && G.consumables.raids.some(r => r.key === qs.get('raid'))) cz.raid = qs.get('raid');
@@ -356,7 +369,9 @@
       lv.to = Math.max(lv.from + 1, Math.min(300, +qs.get('to') || 300));
     }
     document.querySelectorAll('#nav a[data-tool]').forEach(a => a.setAttribute('aria-current', a.dataset.tool === t ? 'page' : 'false'));
-    document.title = `${t === 'professions' && lv.prof && G ? G.profs[lv.prof] + ' leveling' : TITLES[t]} · Forever EU Hub`;
+    document.title = t === 'home' ? 'Forever EU Hub: the WoW Forever auction house for Europe'
+      : `${t === 'professions' && lv.prof && G ? G.profs[lv.prof] + ' leveling' : t === 'item' && G ? itemName(state.item) : TITLES[t]} · Forever EU Hub`;
+    hideTip();
     if (!quiet) { render(); window.scrollTo(0, 0); }
   }
   const go = path => { if (location.hash === '#/' + path) route(); else location.hash = '#/' + path; };
@@ -381,7 +396,7 @@
     renderStatus();
     const keep = document.activeElement && document.activeElement.id;
     const pos = keep && document.activeElement.selectionStart;
-    const views = { market: viewMarket, professions: viewProfessions, crafting: viewCraft, crates: viewCrates, consumables: viewConsum, deals: viewDeals, watchlist: viewWatch };
+    const views = { home: viewHome, item: viewItem, profit: viewProfit, recipes: viewRecipes, market: viewMarket, professions: viewProfessions, crafting: viewCraft, crates: viewCrates, consumables: viewConsum, deals: viewDeals, watchlist: viewWatch };
     $('#main').innerHTML = views[state.tool]();
     if (keep && $('#main #' + keep)) {
       const el = $('#' + keep);
@@ -406,7 +421,7 @@
     } else {
       const sold = all.filter(x => x.r[5] > 0).map(x => ({ id: x.id, v: x.r[5], p: x.r[0] }));
       out.push(col('Selling fastest', 'units leaving the auction house per day', top(sold), r => `${money(r.p)} <b>${num(r.v)} / day</b>`));
-      const under = Object.entries(D).map(([id, [units, cost]]) => ({ id: +id, v: units * usual(id) * (1 - AH_CUT) - cost, each: cost / units })).filter(x => x.v > 0);
+      const under = Object.entries(D).map(([id, [units, cost]]) => ({ id: +id, v: units * usual(id) * (1 - cut()) - cost, each: cost / units })).filter(x => x.v > 0);
       out.push(col('Under the usual price', 'listings at 70% or less of the usual price', top(under), r => `${money(r.each)} <b class="pos">+${moneyText(r.v)}</b>`));
     }
     out.push(col('Most listed', 'units for sale right now', top(all.map(x => ({ id: x.id, v: x.r[2], p: x.r[0] }))), r => `${money(r.p)} <b>${num(r.v)} listed</b>`));
@@ -432,7 +447,7 @@
     const uses = usedIn.get(+id) || [];
     const used = uses.length ? `<p class="note">Used in ${uses.length} recipe${uses.length > 1 ? 's' : ''}: ${uses.slice(0, 6).map(u => `<button class="link" data-craft="${u.s}">${esc(u.n)}</button>`).join(', ')}${uses.length > 6 ? ' and more' : ''}.</p>` : '';
     return `<tr class="detail"><td colspan="${cols}"><div class="facts">${bits.join('')}</div>${craft}${used}${deHtml(id)}${chartHtml(id)}
-      <div class="bar"><button class="btn" data-cart-item="${id}">+ Add to shopping list</button></div></td></tr>`;
+      <div class="bar"><button class="btn" data-cart-item="${id}">+ Add to shopping list</button><a class="btn" href="#/item/${id}">Open the item page →</a></div></td></tr>`;
   }
   function viewMarket() {
     const q = state.mq.trim().toLowerCase();
@@ -478,6 +493,7 @@
     mode: store.get('lv.mode', 'fast'),
     sellAH: store.get('lv.sellAH', false),
     skipVendor: store.get('lv.skipVendor', false),
+    useFavor: store.get('lv.useFavor', false),
     charFaction: store.get('lv.faction', 'Horde'),
     skip: store.get('lv.skip', {}),
     cache: new Map(),
@@ -489,12 +505,12 @@
     unit: id => unit(id),
   };
   function lvPlan(pid, from, to) {
-    const key = [pid, from, to, lv.mode, lv.sellAH, lv.skipVendor, lvFaction(), state.noCraft, (lv.skip[pid] || []).join('.'), PT, state.realm, state.faction].join('|');
+    const key = [pid, from, to, lv.mode, lv.sellAH, lv.skipVendor, lv.useFavor, lvFaction(), state.noCraft, (lv.skip[pid] || []).join('.'), PT, state.realm, state.faction].join('|');
     if (!lv.cache.has(key)) {
       if (lv.cache.size > 60) lv.cache.clear();
       lv.cache.set(key, window.ForeverLeveling.plan(G, {
         prof: pid, from, to, faction: lvFaction()[0], mode: lv.mode, sellAH: lv.sellAH, skipVendor: lv.skipVendor,
-        skip: new Set(lv.skip[pid] || []), ahCut: AH_CUT,
+        skip: new Set(lv.skip[pid] || []), ahCut: cut(), useFavor: lv.useFavor, favorValue: favorEach() || 0,
       }, lvPrice));
     }
     return lv.cache.get(key);
@@ -507,6 +523,10 @@
     if (c.acq.kind === 'start') return 'Known from the start';
     if (c.acq.kind === 'trainer') return `Trainer, ${money(c.acq.cost)}${c.L > 1 ? at : ''}${differs}`;
     const rname = `<button class="link" data-item="${l.ri}">${esc(itemName(l.ri))}</button>`;
+    if (c.acq.kind === 'favor') {
+      const vs = (l.v || []).filter(v => sideOk(v[1])).slice(0, 2).map(v => `${esc(v[0])} (${esc(zoneName(v[2]))} ${v[3]}, ${v[4]})`).join('; ');
+      return `Recipe for <b>${c.acq.favor} Merchant's Favor</b>${l.fr ? `, needs ${STANDING[l.fr]}` : ''} (about ${money(c.acq.cost)} in crates) · ${rname}${at}${vs ? `<br><span class="muted">Sold by ${vs}</span>` : ''}`;
+    }
     if (c.acq.kind === 'vendor') {
       const vs = (l.v || []).filter(v => sideOk(v[1])).slice(0, 3).map(v => `${esc(v[0])} (${esc(zoneName(v[2]))} ${v[3]}, ${v[4]})`).join('; ');
       return `Recipe from a vendor, ${money(c.acq.cost)} · ${rname}${at}${differs}${vs ? `<br><span class="muted">Sold by ${vs}</span>` : ''}`;
@@ -556,6 +576,7 @@
   function viewGuide(pid) {
     const pl = lvPlan(pid, lv.from, lv.to);
     const T = pl.totals, name = G.profs[pid], sellWord = lv.sellAH ? 'Sells for' : 'Vendors for';
+    const favTotal = [...new Map(pl.steps.map(st => [st.c.r.s, st.c.acq.favor || 0])).values()].reduce((a, b) => a + b, 0);
     const routeSeg = `<div class="seg" role="group" aria-label="Route">
       <button data-lv-mode="fast" aria-pressed="${lv.mode === 'fast'}" title="The fewest crafts and the least money">Fastest &amp; cheapest</button>
       <button data-lv-mode="profit" aria-pressed="${lv.mode === 'profit'}" title="Crafts extra where the results sell for more than they cost">Slower, more profit</button></div>`;
@@ -565,6 +586,7 @@
       <div class="bar">
       <label class="check"><input type="checkbox" id="lvSellAH" ${lv.sellAH ? 'checked' : ''}> Count selling what I make on the auction house</label>
       <label class="check" title="Leave out recipes whose pattern you would have to buy from a vendor: only trainer recipes and patterns sold on the auction house"><input type="checkbox" id="lvSkipVendor" ${lv.skipVendor ? 'checked' : ''}> Skip vendor patterns (no trips to buy recipes)</label>
+      <label class="check" title="Recipes the trade camps sell for Merchant's Favor. They need Favor from Waylaid Crates and sometimes a standing, so they are left out unless you tick this."><input type="checkbox" id="lvUseFavor" ${lv.useFavor ? 'checked' : ''}> Use Merchant's Favor recipes</label>
       <label class="check"><input type="checkbox" id="noCraft" ${state.noCraft ? 'checked' : ''}> Buy every material (don't craft them)</label></div>`;
     const tabs = `<nav class="subtabs" aria-label="Profession">${PROF_ORDER.map(p => `<a href="#/professions/${slugOf(p)}" aria-current="${p === pid ? 'page' : 'false'}">${esc(G.profs[p])}</a>`).join('')}</nav>`;
     const figs = `<div class="figures lv-figs">
@@ -573,6 +595,7 @@
       <div class="figure"><div class="k">Recipes</div><div class="v">${money(T.recipes)}</div></div>
       <div class="figure"><div class="k">Training</div><div class="v">${money(T.training)}</div></div>
       <div class="figure"><div class="k">${sellWord}</div><div class="v">${money(T.resale)}</div></div>
+      ${favTotal ? `<div class="figure"><div class="k">Merchant's Favor</div><div class="v">${num(favTotal)}</div></div>` : ''}
       <div class="figure"><div class="k">Crafts</div><div class="v">≈ ${num(T.crafts)}</div></div></div>`;
     const span = Math.max(1, pl.to - pl.from);
     const bar = `<div class="lv-bar" aria-hidden="true">${pl.steps.map(s => `<a href="#step-${s.from}" class="lv-seg" style="left:${(s.from - pl.from) / span * 100}%;width:${(s.to - s.from) / span * 100}%;background:${zoneBar(s.c, s.from, s.to)}" title="${s.from}–${s.to}: ${esc(s.c.r.n)}, about ${s.crafts} crafts"></a>`).join('')}
@@ -660,7 +683,7 @@
     if (l.src === 'trainer' || l.src === 'teacher') return `From a trainer${at}, ${money(l.tc || 0)}${l.tf && l.tf !== 'AH' ? ` (${l.tf === 'A' ? 'Alliance' : 'Horde'} only)` : ''}${l.tn ? `: ${l.tn.map(t => `${esc(t[0])} (${esc(G.learn.zones[t[2]] || '')})`).join(', ')}` : ''}.${l.spec ? ' Needs the specialization.' : ''}`;
     const rn = l.ri ? `<button class="link" data-item="${l.ri}">${esc(itemName(l.ri))}</button>` : 'its recipe';
     const parts = [];
-    if (l.v && l.v.length) parts.push(`sold by ${l.v.slice(0, 4).map(v => `${esc(v[0])} (${esc(G.learn.zones[v[2]] || '')}${v[1] === 'AH' ? '' : `, ${v[1] === 'A' ? 'Alliance' : 'Horde'}`})`).join(', ')} for ${money(l.rp || 0)}`);
+    if (l.v && l.v.length) parts.push(`sold by ${l.v.slice(0, 4).map(v => `${esc(v[0])} (${esc(G.learn.zones[v[2]] || '')}${v[1] === 'AH' ? '' : `, ${v[1] === 'A' ? 'Alliance' : 'Horde'}`})`).join(', ')} for ${l.fv ? `${l.fv} Merchant's Favor${l.fr ? ` (needs ${STANDING[l.fr]})` : ''}` : money(l.rp || 0)}`);
     if (l.bo) parts.push(`drops from ${l.bo.slice(0, 3).map(b => esc(b[0])).join(', ')}`);
     else if (l.wd) parts.push(`a world drop from level ${l.wd}`);
     if (l.qu) parts.push(`quest reward: ${l.qu.slice(0, 2).map(q => esc(q[0])).join(', ')}`);
@@ -687,7 +710,7 @@
       rows.push({
         r, rc, name: r.n, y: r.y, cost, ah, sold: r.o ? soldPerDay(r.o) : null,
         diff: cost != null && ah != null ? ah - cost : null,
-        profit: cost != null && min != null ? min * (1 - AH_CUT) - cost : null,
+        profit: cost != null && min != null ? min * (1 - cut()) - cost : null,
       });
     }
     return sortRows(rows, state.sort.craft);
@@ -793,7 +816,7 @@
   }
   function viewCrates() {
     const n = Object.keys(state.cart).length;
-    const subs = [['crates', 'Crates'], ['writs', 'Writs'], ['rep', 'Rep planner'], ['list', `Shopping list${n ? ` (${n})` : ''}`]];
+    const subs = [['crates', 'Crates'], ['writs', 'Writs'], ['rep', 'Rep planner'], ['favor', 'Favor shop'], ['list', `Shopping list${n ? ` (${n})` : ''}`]];
     const tabs = `<nav class="subtabs" aria-label="Crates and writs">${subs.map(([k, l]) => `<a href="#/crates/${k}" aria-current="${state.sub === k ? 'page' : 'false'}">${l}</a>`).join('')}</nav>`;
     const noCraft = `<label class="check"><input type="checkbox" id="noCraft" ${state.noCraft ? 'checked' : ''}> I don't craft: price everything as bought (no crafted materials)</label>`;
     const withWrit = label => `<label class="check"><input type="checkbox" id="withWrit" ${state.withWrit ? 'checked' : ''}> ${label}</label>`;
@@ -838,10 +861,12 @@
           <tbody>${plan.picked.map(x => `<tr><td class="name">${itemHtml(x.w.item, x.w.q > 1 ? x.w.q : null)}${srcTag(x.u)}</td><td>${TIERS[x.rep] || ''}</td><td class="num">${money(x.net)}</td><td class="num">${x.rep}</td><td class="num">${money(x.perRep)}</td></tr>`).join('')}
           <tr class="total"><td>Total</td><td></td><td class="num">${money(plan.cost)}</td><td class="num">${num(plan.rep)}</td><td></td></tr></tbody></table></div>
           <div class="bar"><button class="btn" id="planToCart">+ Add the plan's items to the shopping list</button></div>` : '<p class="state">Enter how much reputation you need to see the cheapest writs to hand in.</p>'}`;
+    } else if (state.sub === 'favor') {
+      body = viewFavor();
     } else {
       body = viewCart();
     }
-    return `${hero('Crates &amp; Writs', "Fill Waylaid Crates and Craftsman's Writs the cheapest way, plan your supply reputation, and keep one shopping list for the auction house.")}${tabs}${body}`;
+    return `${hero('Crates, Writs &amp; Favor', "Fill Waylaid Crates and Craftsman's Writs the cheapest way, plan your supply reputation, see what Merchant's Favor buys, and keep one shopping list for the auction house.")}${tabs}${body}`;
   }
   function viewCart() {
     const rows = Object.entries(state.cart).map(([id, n]) => ({ id: +id, n, b: buy(+id) })).sort((a, b) => itemName(a.id).localeCompare(itemName(b.id)));
@@ -1044,7 +1069,7 @@
     for (const [id, [units, cost]] of Object.entries(D)) {
       const ref = usual(id);
       if (!ref) continue;
-      under.push({ ...base(id), units, each: cost / units, ref, cost, profit: units * ref * (1 - AH_CUT) - cost });
+      under.push({ ...base(id), units, each: cost / units, ref, cost, profit: units * ref * (1 - cut()) - cost });
     }
     const vend = [], de = [];
     for (const id of Object.keys(P)) {
@@ -1067,7 +1092,7 @@
         if (!b) continue;
         // sell at the lower of the lowest listing and the median, so one odd listing cannot fake a gap
         const hereAt = Math.min(a[0], a[3]), thereAt = Math.min(b[0], b[3]);
-        const sellHere = hereAt * (1 - AH_CUT) - b[0], sellThere = thereAt * (1 - AH_CUT) - a[0];
+        const sellHere = hereAt * (1 - cut()) - b[0], sellThere = thereAt * (1 - cut('Blackwater')) - a[0];
         if (sellHere > 0 && a[2] >= 5 && !wild(hereAt, b[3], a[5])) gap.push({ ...base(id), dir: `Blackwater → ${state.faction}`, buy: b[0], sellAt: hereAt, profit: sellHere });
         else if (sellThere > 0 && b[2] >= 5 && !wild(thereAt, a[3], b[5])) gap.push({ ...base(id), sold: b[5] >= 0 ? b[5] : null, dir: `${state.faction} → Blackwater`, buy: a[0], sellAt: thereAt, profit: sellThere });
       }
@@ -1096,7 +1121,7 @@
       <h2 class="tier">Sells to a vendor for more <small>only the lowest listing is known</small></h2>
       ${dealTable('vend', [nameCol, { key: 'min', label: 'Lowest listing', num: 1, cell: x => money(x.min) },
         { key: 'sell', label: 'Vendor pays', num: 1, cell: x => money(x.sell) }, profitCol('Gain each')], vend.filter(x => x.profit >= state.minProfit), 'Nothing is listed under its vendor price right now.')}
-      <p class="note">Profits assume a 5% auction house cut. The disenchant table is the Classic one and is not yet confirmed for Forever.</p>`;
+      <p class="note">Selling keeps ${Math.round((1 - cut()) * 100)}% on this house (the cut is 5% at a faction house and 15% at Blackwater). ${esc((G.disenchant.note || '').split('.').slice(0, 2).join('.'))}.</p>`;
   }
 
   // ----- watchlist -----
@@ -1109,6 +1134,277 @@
       ${WATCH.length ? `<div class="tablewrap"><table><thead><tr><th>Item</th><th>Auction house</th><th class="num">Lowest listing</th><th class="num">Your limit</th></tr></thead><tbody>${rows}</tbody></table></div>`
         : '<p class="state">The watchlist is empty.</p>'}
       <p class="note">The list lives in <code>data/watchlist.json</code> in the repository. Discord messages need a webhook address saved as the repository secret <code>DISCORD_WEBHOOK_URL</code>.</p>`;
+  }
+
+  // ----- shared lookups for the item, recipe and Favor pages -----
+  const INV = { 1: 'Head', 2: 'Neck', 3: 'Shoulder', 4: 'Shirt', 5: 'Chest', 6: 'Waist', 7: 'Legs', 8: 'Feet', 9: 'Wrist', 10: 'Hands', 11: 'Finger', 12: 'Trinket', 13: 'One-Hand', 14: 'Shield', 15: 'Ranged', 16: 'Back', 17: 'Two-Hand', 18: 'Bag', 19: 'Tabard', 20: 'Chest', 21: 'Main Hand', 22: 'Off Hand', 23: 'Held In Off-hand', 24: 'Ammo', 25: 'Thrown', 26: 'Ranged', 28: 'Relic' };
+  const QUALITY = ['Poor', 'Common', 'Uncommon', 'Rare', 'Epic', 'Legendary'];
+  const STANDING = ['', 'Friendly', 'Honored', 'Revered', 'Exalted'];
+  const bySpell = new Map();   // spell id -> recipe
+  const teaches = new Map();   // recipe item id -> spell id
+  const favorBy = new Map();   // item id -> its row in the Favor shop
+  function buildLookups() {
+    for (const r of G.recipes) bySpell.set(r.s, r);
+    for (const [s, l] of Object.entries(G.learn.recipes)) if (l.ri) teaches.set(l.ri, +s);
+    for (const row of [...G.favor.rows, ...G.favor.other]) favorBy.set(row[0], row);
+  }
+  // gold for one Merchant's Favor: the cheapest crate to buy and fill right now
+  function favorGold() {
+    if (memo.has('favor')) return memo.get('favor');
+    const best = crateRows().filter(x => x.perFav != null && x.perFav > 0).sort((a, b) => a.perFav - b.perFav)[0] || null;
+    memo.set('favor', best);
+    return best;
+  }
+  const favorEach = () => (favorGold() ? favorGold().perFav : null);
+  // what selling one brings in after the auction house's cut
+  const sellNet = id => (ahMin(id) != null ? ahMin(id) * (1 - cut()) : null);
+  function itemMeta(id) {
+    const it = info(id) || [];
+    const bits = [];
+    if (it[4] > 1) bits.push(`Item level ${it[4]}`);
+    if (INV[it[8]]) bits.push(INV[it[8]]);
+    if (it[7] > 1) bits.push(`Requires level ${it[7]}`);
+    return bits;
+  }
+
+  // ----- home -----
+  function viewHome() {
+    const h = currentHouse(), n = Object.keys(P).length;
+    const next = G.consumables.raids.filter(r => r.opens && Date.parse(r.opens) > Date.now()).sort((a, b) => Date.parse(a.opens) - Date.parse(b.opens))[0];
+    const days = next ? Math.ceil((Date.parse(next.opens) - Date.now()) / 864e5) : 0;
+    const fav = favorGold();
+    const top = n ? profitRows().filter(x => x.profit > 0 && (x.sold == null || x.sold >= 1)).sort((a, b) => b.profit - a.profit)[0] : null;
+    const cards = [
+      ['market', 'Market', 'Every item on the auction house: lowest, usual price, stock and how fast it sells.', n ? `${num(n)} items priced` : ''],
+      ['deals', 'Deals', 'Listings under their usual price, gaps against Blackwater, and gear worth more disenchanted.', n ? `${num(Object.keys(D).length)} listings under the usual price` : ''],
+      ['profit', 'Profit right now', 'What is worth crafting this hour, after materials and the auction house cut.', top ? `Best now: ${esc(top.name)} <b class="pos">+${moneyText(top.profit)}</b>` : ''],
+      ['professions', 'Professions', 'The cheapest route from 1 to 300 for every profession, priced from live materials.', '8 leveling guides'],
+      ['crafting', 'Crafting prices', 'What each recipe costs to make, what it sells for, and a shopping list for any amount.', `${num(G.recipes.length)} recipes`],
+      ['recipes', 'Recipe collection', 'Where every WoW Forever recipe comes from: trainer, vendor, Favor, drop or quest.', `${num(Object.keys(G.learn.recipes).length)} Forever recipes`],
+      ['crates', 'Crates, Writs & Favor', "The cheapest Waylaid Crates and Craftsman's Writs, and everything Merchant's Favor buys.", fav ? `One Favor costs about ${moneyText(fav.perFav)}` : ''],
+      ['consumables', 'Raid consumables', 'A shopping list for your spec and raid night, priced and ready for Auctionator.', next ? `${esc(next.name)} opens ${days <= 1 ? 'tomorrow' : `in ${days} days`}` : `${G.consumables.specs.length} specs`],
+    ];
+    const stat = (k, v, s) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+    return `<header class="home-hero">
+        <p class="eyebrow">${h ? `Europe · ${esc(realmName(h.realm))} · ${esc(h.faction)}` : 'Europe'}</p>
+        <h1>The WoW Forever auction house, <em>for Europe.</em></h1>
+        <p class="lede">Live prices from Blizzard every hour, on all twelve European auction houses. Find what to buy, what to craft and what it will cost, before you log in.</p>
+        <button class="home-search" id="homeSearch"><span>Search ${num(searchIndex().length)} items and ${num(Object.keys(G.learn.recipes).length)} recipes…</span><kbd>/</kbd></button>
+      </header>
+      <div class="stats">
+        ${stat('Items priced', n ? num(n) : '…', h ? `on ${esc(h.faction)} right now` : '')}
+        ${stat('Auctions read', h && h.listings ? num(h.listings) : '…', 'in the last scan')}
+        ${stat('Last scan', PT ? ago(PT).replace(' ago', '') : '…', 'ago · new one about every hour')}
+        ${stat('Houses', H.houses.length, `${H.realms.length} realm types, 3 houses each`)}
+      </div>
+      <div class="tool-grid">${cards.map(([k, t, d, live], i) => `<a class="tool-card" href="#/${k}"><span class="idx">${i + 1}</span><h2>${t}</h2><p>${d}</p>${live ? `<p class="live">${live}</p>` : ''}</a>`).join('')}</div>
+      ${priceError ? `<p class="state err">${esc(priceError)}</p>` : n ? movers() : '<p class="state">Loading prices…</p>'}`;
+
+  }
+
+  // ----- one item -----
+  function viewItem() {
+    const id = state.item, it = info(id), h = currentHouse();
+    if (!it) return `${hero('Item ' + id, 'This item is not in the game data and has not been seen on a European auction house.')}<p><a href="#/market">← Back to the Market</a></p>`;
+    const r = P[id], u = U[id];
+    const fact = (k, v, s) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`;
+    const facts = [];
+    if (r) {
+      const d = r[4] ? r[1] / r[4] - 1 : 0;
+      facts.push(fact('Lowest listing', money(r[0])), fact('Market price', money(r[1]), r[4] && Math.abs(d) >= 0.01 ? `<span class="${d > 0 ? 'neg' : 'pos'}">${d > 0 ? '+' : '−'}${Math.round(Math.abs(d) * 100)}%</span> against the week` : 'cheapest 15% on sale'),
+        fact('7-day average', r[4] ? money(r[4]) : NA, r[4] ? '' : 'needs a day of history'), fact('For sale', num(r[2]), `in ${r[6] != null ? num(r[6]) : '?'} auctions`), fact('Sold / day', fmtSold(soldPerDay(id)), 'includes cancelled listings'));
+    } else if (u) {
+      facts.push(fact('Usually', money(u[0]), u[1] ? `last listed ${u[1]} day${u[1] > 1 ? 's' : ''} ago` : 'listed earlier today'));
+    }
+    if (it[3]) facts.push(fact('Vendor pays', money(it[3])));
+    const de = deValue(id);
+    if (de && !de.missing) facts.push(fact('Disenchants into', money(de.v), 'on average'));
+    // the same item on the realm's other houses
+    const houses = H.houses.filter(x => x.realm === state.realm);
+    const hrows = houses.map(x => {
+      let p;
+      if (x === h) p = P;
+      else if (OTHER[x.id] === undefined) { loadOther(x.id); p = null; }
+      else p = OTHER[x.id];
+      const row = p && p[id];
+      return `<tr${x === h ? ' class="here"' : ''}><td>${esc(x.faction)}${x === h ? ' <span class="tag">selected</span>' : ''}</td>${!p ? '<td colspan="4" class="muted">Loading…</td>'
+        : row ? `<td class="num">${money(row[0])}</td><td class="num">${money(row[1])}</td><td class="num">${num(row[2])}</td><td class="num">${row[5] >= 0 ? fmtSold(row[5]) : NA}</td>`
+          : '<td colspan="4" class="muted">Not listed</td>'}</tr>`;
+    }).join('');
+    // made by
+    const made = (byOut.get(id) || []).map(rc0 => {
+      const rc = recipeCost(rc0, new Set([id])), each = rc.cost == null ? null : rc.cost / rc0.q, net = sellNet(id);
+      return `<tr><td class="name"><button class="link" data-craft="${rc0.s}">${esc(rc0.n)}</button></td><td>${esc(G.profs[rc0.p])} ${(G.learn.recipes[rc0.s] || {}).L || rc0.y || ''}</td>
+        <td class="num">${money(each)}</td><td class="num">${each != null && net != null ? `<span class="${net - each > 0 ? 'pos' : 'neg'}">${money(net - each)}</span>` : NA}</td></tr>`;
+    }).join('');
+    const uses = usedIn.get(id) || [];
+    const usedRows = uses.slice(0, state.limit === PAGE ? 10 : 500).map(x => {
+      const n = (x.r.find(p => p[0] === id) || [0, 0])[1];
+      return `<tr><td class="name"><button class="link" data-craft="${x.s}">${x.o ? itemHtml(x.o) : esc(x.n)}</button></td><td>${esc(G.profs[x.p])} ${(G.learn.recipes[x.s] || {}).L || x.y || ''}</td><td class="num">${n}×</td><td class="num">${x.o ? money(ahMin(x.o)) : NA}</td></tr>`;
+    }).join('');
+    const notes = [];
+    const spell = teaches.get(id), tr = spell && bySpell.get(spell);
+    if (tr) notes.push(`Teaches <button class="link" data-craft="${tr.s}">${esc(tr.n)}</button> (${esc(G.profs[tr.p])}). ${learnText(tr)}`);
+    const fv = favorBy.get(id);
+    if (fv) notes.push(`Sold at the trade camps for <b>${num(fv[4])} Merchant's Favor</b>${fv[5] ? `, needs ${STANDING[fv[5]]}` : ''}${favorEach() != null ? `: about ${money(fv[4] * favorEach())} at today's crate prices` : ''}. ${fv[6] ? 'Can be traded.' : 'Binds when picked up.'}`);
+    if (de) notes.push(`Disenchants into ${de.outs.map(o => `${itemHtml(o.id)} <span class="muted">${Math.round(o.ch * 100)}%${o.lo === o.hi ? (o.lo > 1 ? `, ${o.lo}` : '') : `, ${o.lo}–${o.hi}`}</span>`).join(' · ')}.`);
+    const img = it[1] ? `<img class="bigicon iq${it[2]}" alt="" src="https://render.worldofwarcraft.com/forever-eu/icons/56/${it[1]}.jpg" onerror="this.style.visibility='hidden'">` : '';
+    const meta = [QUALITY[it[2]] || '', ...itemMeta(id), `Item ${id}`].filter(Boolean).join(' · ');
+    return `<p class="crumb"><a href="#/market">Market</a> <span>›</span> ${esc(it[0])}</p>
+      <header class="item-hero">${img}<div><h1 class="q${it[2]}">${esc(it[0])}</h1><p>${meta}</p></div>
+        <div class="actions"><button class="btn primary" data-cart-item="${id}">+ Shopping list</button><button class="btn" id="copyLink">Copy link</button></div></header>
+      ${!r ? `<p class="callout">${u ? 'Not listed on this auction house right now.' : priceError ? esc(priceError) : PT ? 'Not listed on this auction house, and not seen here in the last two weeks.' : 'Loading prices…'}</p>` : ''}
+      ${facts.length ? `<div class="stats">${facts.join('')}</div>` : ''}
+      <div class="item-cols">
+        <section><h2 class="sec">Price history</h2>${chartHtml(id)}</section>
+        <section><h2 class="sec">On this realm's houses</h2><div class="tablewrap"><table><thead><tr><th>House</th><th class="num">Lowest</th><th class="num">Market</th><th class="num">For sale</th><th class="num">Sold / day</th></tr></thead><tbody>${hrows}</tbody></table></div>
+          <p class="note">Selling keeps ${Math.round((1 - cut('Horde')) * 100)}% at a faction house and ${Math.round((1 - cut('Blackwater')) * 100)}% at Blackwater.</p></section>
+      </div>
+      ${notes.length ? `<section><h2 class="sec">Good to know</h2><ul class="notes">${notes.map(x => `<li>${x}</li>`).join('')}</ul></section>` : ''}
+      ${made ? `<section><h2 class="sec">How it is made</h2><div class="tablewrap"><table><thead><tr><th>Recipe</th><th>Profession, skill</th><th class="num">Cost each</th><th class="num">Profit each</th></tr></thead><tbody>${made}</tbody></table></div></section>` : ''}
+      ${uses.length ? `<section><h2 class="sec">Used in ${uses.length} recipe${uses.length > 1 ? 's' : ''}</h2><div class="tablewrap"><table><thead><tr><th>Makes</th><th>Profession, skill</th><th class="num">Needs</th><th class="num">Result sells for</th></tr></thead><tbody>${usedRows}</tbody></table></div>
+        ${uses.length > 10 && state.limit === PAGE ? `<button class="btn more" id="more">Show all ${uses.length}</button>` : ''}</section>` : ''}`;
+  }
+
+  // ----- profit right now -----
+  const pf = { prof: store.get('pf.prof', 0), easy: store.get('pf.easy', false) };
+  function profitRows() {
+    if (memo.has('profit')) return memo.get('profit');
+    const rows = [];
+    for (const r of G.recipes) {
+      const l = G.learn.recipes[r.s];
+      if (!r.o || r.cd || !l) continue;
+      const min = ahMin(r.o);
+      if (min == null) continue;
+      const rc = recipeCost(r, new Set([r.o]));
+      if (rc.cost == null) continue;
+      const cost = rc.cost / r.q, profit = min * (1 - cut()) - cost, sold = soldPerDay(r.o);
+      rows.push({ r, l, name: r.n, y: r.y, cost, min, profit, margin: cost > 0 ? profit / cost : null, sold, day: sold != null ? profit * sold : null,
+        soldOut: rc.parts.some(p => p.u && p.u.src === 'usual') });
+    }
+    memo.set('profit', rows);
+    return rows;
+  }
+  function viewProfit() {
+    const easy = l => ['start', 'trainer', 'teacher'].includes(l.src) || (l.src === 'vendor' && !l.fv);
+    const rows = profitRows().filter(x => (!pf.prof || x.r.p === pf.prof) && x.profit >= state.minProfit && (!state.liquid || x.sold == null || x.sold >= 1) && (!pf.easy || easy(x.l)));
+    sortRows(rows, state.sort.profit);
+    const profs = [0, ...PROF_ORDER].map(p => `<button class="pill" data-pfprof="${p}" aria-pressed="${pf.prof === p}">${p ? esc(G.profs[p]) : 'All'}</button>`).join('');
+    const opts = [[100, '1s'], [1000, '10s'], [10000, '1g'], [50000, '5g'], [200000, '20g']].map(([v, l]) => `<option value="${v}"${state.minProfit === v ? ' selected' : ''}>${l}</option>`).join('');
+    const best = rows.slice().sort((a, b) => (b.day || 0) - (a.day || 0))[0];
+    const body = rows.slice(0, state.limit).map(x => `<tr class="row" data-craft="${x.r.s}" tabindex="0">
+      <td class="name">${itemHtml(x.r.o)}${x.soldOut ? '<span class="tag warn" title="A material is sold out right now: its usual price is used">mat sold out</span>' : ''}${x.l.fv ? '<span class="tag" title="The recipe is bought with Merchant\'s Favor">Favor recipe</span>' : ''}</td>
+      <td>${esc(G.profs[x.r.p])} <span class="muted">${x.l.L || x.y || ''}</span></td>
+      <td class="num">${money(x.cost)}</td><td class="num">${money(x.min)}</td>
+      <td class="num"><span class="pos">${money(x.profit)}</span></td><td class="num">${x.margin != null ? Math.round(x.margin * 100) + '%' : NA}</td>
+      <td class="num">${fmtSold(x.sold)}</td><td class="num">${x.day != null ? money(x.day) : NA}</td></tr>`).join('');
+    return `${hero('Profit right now', 'Crafts that sell for more than their materials cost on the selected auction house, after the cut. Click one for its materials and a shopping list.')}
+      <div class="pills">${profs}</div>
+      <div class="bar">
+        <label class="field"><span>Minimum profit each</span><select id="minProfit">${opts}</select></label>
+        <label class="check"><input type="checkbox" id="liquid" ${state.liquid ? 'checked' : ''}> Hide items that sell less than once a day</label>
+        <label class="check"><input type="checkbox" id="pfEasy" ${pf.easy ? 'checked' : ''}> Only recipes from a trainer or a gold vendor</label>
+      </div>
+      ${best && best.day > 0 ? `<p class="callout">Biggest market right now: <button class="link" data-craft="${best.r.s}">${esc(best.name)}</button> earns ${money(best.profit)} each and about ${fmtSold(best.sold)} sell per day.</p>` : ''}
+      ${rows.length ? `<div class="tablewrap"><table><thead><tr>${th('profit', 'name', 'Makes')}<th>Profession</th>${th('profit', 'cost', 'Cost each', 1)}${th('profit', 'min', 'Lowest listing', 1)}${th('profit', 'profit', 'Profit each', 1)}${th('profit', 'margin', 'Margin', 1)}${th('profit', 'sold', 'Sold / day', 1)}${th('profit', 'day', 'If you made every sale', 1)}</tr></thead><tbody>${body}</tbody></table></div>
+        ${rows.length > state.limit ? `<button class="btn more" id="more">Show ${Math.min(PAGE, rows.length - state.limit)} more of ${num(rows.length - state.limit)}</button>` : ''}`
+        : `<p class="state">${Object.keys(P).length ? 'Nothing is profitable with these filters right now.' : priceError ? esc(priceError) : 'Loading prices…'}</p>`}
+      <p class="note">Cost is the cheapest way to get every material: bought, from a vendor, or crafted. Profit is the lowest listing minus the ${Math.round(cut() * 100)}% cut and the cost; undercutting lowers it. "If you made every sale" is profit × sales per day, the ceiling of this market, not a promise. Recipes with a cooldown and recipes that are not in WoW Forever are left out.</p>`;
+  }
+
+  // ----- recipe collection -----
+  const rcl = { prof: store.get('rc.prof', 0), src: '', q: '', mine: store.get('rc.mine', false) };
+  const SRC_NAMES = { start: 'Known from the start', trainer: 'Trainer', vendor: 'Vendor', favor: "Merchant's Favor", drop: 'Drop', quest: 'Quest', item: 'Recipe item', unknown: 'Unknown' };
+  const srcOf = l => (l.fv ? 'favor' : l.src === 'teacher' ? 'trainer' : l.src);
+  function recipeRows() {
+    const side = lvFaction()[0], q = rcl.q.trim().toLowerCase(), rows = [];
+    const mine = s => !s || s === 'AH' || s.includes(side);
+    for (const [s, l] of Object.entries(G.learn.recipes)) {
+      const r = bySpell.get(+s);
+      if (!r || (rcl.prof && l.p !== rcl.prof)) continue;
+      const src = srcOf(l);
+      if (rcl.src && src !== rcl.src) continue;
+      if (q && !r.n.toLowerCase().includes(q)) continue;
+      if (rcl.mine && ((src === 'trainer' && l.tf && !mine(l.tf)) || ((src === 'vendor' || src === 'favor') && l.v && !l.v.some(v => mine(v[1]))))) continue;
+      const ah = l.ri ? ahMin(l.ri) : null;
+      const cost = src === 'trainer' ? (l.tc || 0) : src === 'vendor' ? (l.rp || null) : src === 'start' ? 0 : src === 'favor' ? (favorEach() != null ? l.fv * favorEach() : null) : ah;
+      rows.push({ s: +s, r, l, src, name: r.n, L: l.L || 1, cost, ah, prof: G.profs[l.p] });
+    }
+    return sortRows(rows, state.sort.recipes);
+  }
+  function recipeWhere(x) {
+    const l = x.l, z = id => esc(G.learn.zones[id] || '');
+    if (x.src === 'trainer') return l.tn ? l.tn.slice(0, 2).map(t => `${esc(t[0])}, ${z(t[2])}`).join(' · ') : `Any ${esc(x.prof)} trainer${l.tf && l.tf !== 'AH' ? ` (${l.tf === 'A' ? 'Alliance' : 'Horde'})` : ''}`;
+    if (x.src === 'vendor' || x.src === 'favor') return (l.v || []).slice(0, 2).map(v => `${esc(v[0])}, ${z(v[2])}${v[1] === 'AH' ? '' : v[1] === 'A' ? ' (Alliance)' : ' (Horde)'}`).join(' · ') || 'A vendor';
+    if (x.src === 'drop') return l.bo ? l.bo.slice(0, 2).map(b => esc(b[0])).join(' · ') : l.wd ? `World drop from level ${l.wd}` : 'Drop';
+    if (x.src === 'quest') return l.qu ? l.qu.slice(0, 2).map(q => esc(q[0])).join(' · ') : 'Quest reward';
+    if (x.src === 'start') return 'Learned with the profession';
+    return 'Source not known yet';
+  }
+  function viewRecipes() {
+    const rows = recipeRows();
+    const counts = {};
+    for (const l of Object.values(G.learn.recipes)) if (!rcl.prof || l.p === rcl.prof) counts[srcOf(l)] = (counts[srcOf(l)] || 0) + 1;
+    const profs = [0, ...PROF_ORDER].map(p => `<button class="pill" data-rcprof="${p}" aria-pressed="${rcl.prof === p}">${p ? esc(G.profs[p]) : 'All'}</button>`).join('');
+    const srcs = ['', 'trainer', 'vendor', 'favor', 'drop', 'quest', 'start', 'item', 'unknown'].filter(k => !k || counts[k])
+      .map(k => `<button class="pill" data-rcsrc="${k}" aria-pressed="${rcl.src === k}">${k ? `${SRC_NAMES[k]} <span class="n">${num(counts[k])}</span>` : 'Every source'}</button>`).join('');
+    const costCell = x => x.src === 'favor' ? `<b>${num(x.l.fv)}</b> Favor${x.l.fr ? ` <span class="muted">· ${STANDING[x.l.fr]}</span>` : ''}` : x.src === 'start' ? '<span class="muted">free</span>' : money(x.cost);
+    const body = rows.slice(0, state.limit).map(x => {
+      const open = state.open === 'r' + x.s;
+      return `<tr class="row${open ? ' open' : ''}" data-open="r${x.s}" tabindex="0" aria-expanded="${open}">
+        <td class="name">${x.r.o ? itemHtml(x.r.o) : esc(x.name)}</td><td>${esc(x.prof)}</td><td class="num">${x.L}</td>
+        <td><span class="src src-${x.src}">${SRC_NAMES[x.src]}</span></td><td class="where">${recipeWhere(x)}</td>
+        <td class="num">${costCell(x)}</td><td class="num">${x.ah != null ? money(x.ah) : '<span class="muted">-</span>'}</td></tr>
+        ${open ? `<tr class="detail"><td colspan="7"><p>${learnText(x.r)}</p>
+          ${(x.l.v || x.l.tn || []).length ? `<ul class="notes">${(x.l.v || x.l.tn).map(v => `<li>${esc(v[0])} · ${esc(G.learn.zones[v[2]] || '')} ${v[3] != null ? `${v[3]}, ${v[4]}` : ''}${v[1] && v[1] !== 'AH' ? ` · ${v[1] === 'A' ? 'Alliance' : 'Horde'}` : ''}</li>`).join('')}</ul>` : ''}
+          <div class="bar"><button class="btn" data-craft="${x.s}">Materials and cost →</button>${x.l.ri ? `<button class="btn" data-item="${x.l.ri}">The recipe item →</button>` : ''}</div></td></tr>` : ''}`;
+    }).join('');
+    return `${hero('Recipe collection', 'Every recipe in WoW Forever and where it comes from: a trainer, a vendor, Merchant\'s Favor, a drop or a quest. Click one for who sells it and where they stand.')}
+      <div class="pills">${profs}</div>
+      <div class="pills srcpills">${srcs}</div>
+      <div class="bar">
+        <input type="search" id="rcq" class="grow" placeholder="Search recipes…" value="${esc(rcl.q)}" aria-label="Search recipes">
+        <label class="check"><input type="checkbox" id="rcMine" ${rcl.mine ? 'checked' : ''}> Only what ${lvFaction()} can learn from a trainer or vendor</label>${state.faction === 'Blackwater' ? lvFactionPicker() : ''}
+      </div>
+      <p class="note">${num(rows.length)} recipe${rows.length === 1 ? '' : 's'}. "Cost" is the trainer's or vendor's price, the Favor price, or else the recipe's lowest auction listing. "Skill" is the skill needed to learn it.</p>
+      ${rows.length ? `<div class="tablewrap"><table class="recipes"><thead><tr>${th('recipes', 'name', 'Recipe')}${th('recipes', 'prof', 'Profession')}${th('recipes', 'L', 'Skill', 1)}${th('recipes', 'src', 'Source')}<th>Where</th>${th('recipes', 'cost', 'Cost', 1)}${th('recipes', 'ah', 'Recipe on the AH', 1)}</tr></thead><tbody>${body}</tbody></table></div>
+        ${rows.length > state.limit ? `<button class="btn more" id="more">Show ${Math.min(PAGE, rows.length - state.limit)} more of ${num(rows.length - state.limit)}</button>` : ''}` : '<p class="state">No recipes match.</p>'}
+      <p class="note">${esc(G.learn.credit || '')} Favor prices: ${esc(G.favor.source)}</p>`;
+  }
+
+  // ----- what Merchant's Favor buys -----
+  const fs = { prof: store.get('fs.prof', 0) };
+  function viewFavor() {
+    const best = favorGold(), each = best ? best.perFav : null;
+    const rows = G.favor.rows.filter(x => !fs.prof || x[2] === fs.prof).map(x => {
+      const spell = teaches.get(x[0]), r = spell && bySpell.get(spell);
+      let profit = null;
+      if (r && r.o && ahMin(r.o) != null) {
+        const rc = recipeCost(r, new Set([r.o]));
+        if (rc.cost != null) profit = ahMin(r.o) * (1 - cut()) - rc.cost / r.q;
+      }
+      const ah = x[6] ? ahMin(x[0]) : null;
+      return { x, r, id: x[0], name: x[1], prof: G.profs[x[2]] || '', skill: x[3], fav: x[4], rep: x[5], gold: each != null ? x[4] * each : null, profit, ah, perFav: ah != null ? ah * (1 - cut()) / x[4] : null };
+    });
+    sortRows(rows, state.sort.favor);
+    const profs = [0, 171, 164, 333, 202, 165, 197, 185].map(p => `<button class="pill" data-fsprof="${p}" aria-pressed="${fs.prof === p}">${p ? esc(G.profs[p]) : 'All'}</button>`).join('');
+    const sellable = rows.filter(x => x.perFav != null).sort((a, b) => b.perFav - a.perFav)[0];
+    const body = rows.map(x => `<tr>
+      <td class="name">${x.r && x.r.o ? `<button class="link" data-craft="${x.r.s}">${itemHtml(x.r.o)}</button>` : `<button class="link" data-item="${x.id}">${itemHtml(x.id)}</button>`}${x.x[6] ? '<span class="tag craft" title="This recipe is not bound: it can be sold">tradeable</span>' : ''}${x.x[7] === 'cert' ? '<span class="tag">title</span>' : ''}</td>
+      <td>${esc(x.prof)}</td><td class="num">${x.skill || ''}</td><td class="num"><b>${num(x.fav)}</b></td><td>${x.rep ? STANDING[x.rep] : '<span class="muted">-</span>'}</td>
+      <td class="num">${money(x.gold)}</td><td class="num">${x.profit != null ? `<span class="${x.profit > 0 ? 'pos' : 'neg'}">${money(x.profit)}</span>` : '<span class="muted">-</span>'}</td>
+      <td class="num">${x.ah != null ? `${money(x.ah)} <span class="muted">· ${moneyText(x.perFav)} / Favor</span>` : '<span class="muted">-</span>'}</td></tr>`).join('');
+    const other = G.favor.other.map(o => `<tr><td class="name"><button class="link" data-item="${o[0]}">${itemHtml(o[0])}</button></td><td class="num"><b>${num(o[4])}</b></td><td>${STANDING[o[5]] || '<span class="muted">-</span>'}</td><td class="num">${each != null ? money(o[4] * each) : NA}</td><td>${esc(o[8] || '')}</td></tr>`).join('');
+    return `<div class="stats">
+        <div class="stat"><div class="k">One Favor costs</div><div class="v">${each != null ? money(each) : NA}</div><div class="s">${best ? `filling ${esc(best.c.n)}` : 'no crate can be priced right now'}</div></div>
+        <div class="stat"><div class="k">Every recipe of a profession</div><div class="v">${fs.prof ? num(rows.reduce((a, x) => a + (x.x[7] === 'recipe' ? x.fav : 0), 0)) : num(G.favor.rows.reduce((a, x) => a + (x[7] === 'recipe' ? x[4] : 0), 0))} Favor</div><div class="s">${fs.prof ? esc(G.profs[fs.prof]) : 'all seven professions'}, without the title</div></div>
+        ${sellable ? `<div class="stat"><div class="k">Best Favor to gold</div><div class="v">${money(sellable.perFav)}</div><div class="s">per Favor, selling ${esc(sellable.name)}</div></div>` : ''}
+      </div>
+      <div class="pills">${profs}</div>
+      <div class="tablewrap"><table><thead><tr>${th('favor', 'name', 'Teaches')}${th('favor', 'prof', 'Profession')}${th('favor', 'skill', 'Skill', 1)}${th('favor', 'fav', 'Favor', 1)}${th('favor', 'rep', 'Standing')}${th('favor', 'gold', 'In gold today', 1)}${th('favor', 'profit', 'Profit per craft', 1)}${th('favor', 'ah', 'Recipe sells for', 1)}</tr></thead><tbody>${body}</tbody></table></div>
+      <h2 class="tier">Tools and rewards <small>from the supply officer and the scribe</small></h2>
+      <div class="tablewrap"><table><thead><tr><th>Item</th><th class="num">Favor</th><th>Standing</th><th class="num">In gold today</th><th>What it is</th></tr></thead><tbody>${other}</tbody></table></div>
+      <p class="note">"In gold today" is the Favor price times what one Favor costs through the cheapest crate right now. Sold at ${esc(G.favor.vendors.H)} and ${esc(G.favor.vendors.A)}. ${esc(G.favor.source)}</p>`;
   }
 
   // ---------- events ----------
@@ -1128,19 +1424,21 @@
     if ((b = el('th[data-sort]'))) {
       const [tool, key] = b.dataset.sort.split(':');
       const cur = state.sort[tool];
-      state.sort[tool] = cur[0] === key ? [key, -cur[1]] : [key, ['name', 'y', 'perRep', 'cost', 'buy', 'each', 'min'].includes(key) ? 1 : -1];
+      state.sort[tool] = cur[0] === key ? [key, -cur[1]] : [key, ['name', 'y', 'perRep', 'cost', 'buy', 'each', 'min', 'L', 'skill', 'fav', 'prof', 'src', 'rep'].includes(key) ? 1 : -1];
       return render();
     }
     if (state.tool === 'consumables' && czClick(t)) return;
     if (state.tool === 'professions' && lvClick(t)) return;
+    if ((b = el('[data-lv-faction]'))) { lv.charFaction = b.dataset.lvFaction; store.set('lv.faction', lv.charFaction); return render(); }
+    if (el('#homeSearch')) { gs.focus(); return; }
+    if (t.id === 'copyLink') return copy(location.href, 'Link');
+    if ((b = el('[data-pfprof]'))) { pf.prof = +b.dataset.pfprof; store.set('pf.prof', pf.prof); state.limit = PAGE; return render(); }
+    if ((b = el('[data-rcprof]'))) { rcl.prof = +b.dataset.rcprof; store.set('rc.prof', rcl.prof); rcl.src = ''; state.limit = PAGE; state.open = null; return render(); }
+    if ((b = el('[data-rcsrc]'))) { rcl.src = b.dataset.rcsrc; state.limit = PAGE; state.open = null; return render(); }
+    if ((b = el('[data-fsprof]'))) { fs.prof = +b.dataset.fsprof; store.set('fs.prof', fs.prof); return render(); }
     if ((b = el('[data-prof]'))) { state.prof = +b.dataset.prof; store.set('prof', state.prof); state.limit = PAGE; state.open = null; return render(); }
     if (t.id === 'more') { state.limit += PAGE; return render(); }
-    if ((b = el('[data-item]'))) {
-      state.mq = itemName(+b.dataset.item); state.onlyDeals = false; state.limit = PAGE;
-      if (state.tool !== 'market') { go('market'); }
-      state.open = 'm' + b.dataset.item;
-      return render();
-    }
+    if ((b = el('[data-item]'))) return go('item/' + b.dataset.item);
     if ((b = el('[data-craft]'))) return openRecipe(+b.dataset.craft);
     if ((b = el('[data-cart-item]'))) return addToCart(new Map([[+b.dataset.cartItem, { id: +b.dataset.cartItem, n: 1 }]]), itemName(+b.dataset.cartItem));
     if ((b = el('[data-cart-recipe]'))) {
@@ -1195,14 +1493,16 @@
     }
   });
   main.addEventListener('keydown', e => {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr[data-open], th[data-sort]')) { e.preventDefault(); e.target.click(); }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr[data-open], tr[data-craft], th[data-sort]')) { e.preventDefault(); e.target.click(); }
     if (e.key === 'Escape' && e.target.id === 'q' && state.q) { state.q = ''; render(); }
     if (e.key === 'Escape' && e.target.id === 'mq' && state.mq) { state.mq = ''; render(); }
+    if (e.key === 'Escape' && e.target.id === 'rcq' && rcl.q) { rcl.q = ''; render(); }
   });
   main.addEventListener('input', e => {
     const t = e.target;
     if (state.tool === 'professions' && lvInput(t)) return;
     if (t.id === 'lvlMin' || t.id === 'lvlMax') { state[t.id] = t.value === '' ? '' : String(Math.max(0, Math.min(60, Math.floor(+t.value || 0)))); state.limit = PAGE; state.open = null; render(); return; }
+    if (t.id === 'rcq') { rcl.q = t.value; state.limit = PAGE; state.open = null; render(); return; }
     if (t.id === 'q') { state.q = t.value; state.limit = PAGE; state.open = null; render(); }
     else if (t.id === 'mq') { state.mq = t.value; state.limit = PAGE; state.open = null; render(); }
     else if (t.id === 'crafts') { state.crafts = Math.min(10000, Math.max(1, +t.value || 1)); render(); }
@@ -1220,6 +1520,9 @@
   });
   main.addEventListener('change', e => {
     const t = e.target;
+    if (t.id === 'pfEasy') { pf.easy = t.checked; store.set('pf.easy', t.checked); state.limit = PAGE; render(); return; }
+    if (t.id === 'rcMine') { rcl.mine = t.checked; store.set('rc.mine', t.checked); state.limit = PAGE; render(); return; }
+    if (t.id === 'lvUseFavor') { lv.useFavor = t.checked; store.set('lv.useFavor', t.checked); lv.cache.clear(); render(); return; }
     if (t.id === 'slot') { state.slot = t.value; store.set('slot', t.value); state.limit = PAGE; state.open = null; render(); return; }
     if (['priced', 'withWrit', 'liquid', 'noCraft', 'forever'].includes(t.id)) {
       state[t.id] = t.checked; store.set(t.id, t.checked); state.limit = PAGE;
@@ -1244,17 +1547,122 @@
     store.set('realm', state.realm); store.set('faction', state.faction);
     buildPickers(); loadPrices();
   });
-  const gs = $('#gsearch');
-  gs.addEventListener('input', () => {
-    state.mq = gs.value; state.onlyDeals = false; state.open = null; state.limit = PAGE;
+  // ---------- header search ----------
+  const gs = $('#gsearch'), pop = $('#gsPop');
+  let gsIndex = null, gsFor = null, gsHits = [], gsActive = 0;
+  function searchIndex() {
+    if (gsIndex && gsFor === ITEMS) return gsIndex;
+    const seen = new Map();
+    for (const src of [ITEMS, G.items]) for (const id in src) if (src[id][0] && !/^Item \d+$/.test(src[id][0])) seen.set(+id, src[id][0].toLowerCase());
+    gsFor = ITEMS;
+    gsIndex = [...seen];
+    return gsIndex;
+  }
+  function searchHits(text) {
+    const q = text.trim().toLowerCase();
+    if (q.length < 2) return [];
+    const items = [];
+    for (const [id, name] of searchIndex()) {
+      const i = name.indexOf(q);
+      if (i < 0 && String(id) !== q) continue;
+      items.push({ id, s: String(id) === q ? 3 : i === 0 ? 2 : name[i - 1] === ' ' ? 1 : 0, listed: P[id] ? 1 : 0, qty: ahQty(id), len: name.length });
+    }
+    items.sort((a, b) => b.s - a.s || b.listed - a.listed || b.qty - a.qty || a.len - b.len);
+    const recipes = G.recipes.filter(r => G.learn.recipes[r.s] && r.n.toLowerCase().includes(q)).sort((a, b) => a.n.length - b.n.length).slice(0, 3);
+    return [...items.slice(0, 7).map(x => ({ item: x.id })), ...recipes.map(r => ({ recipe: r }))];
+  }
+  function closePop() { pop.hidden = true; gs.setAttribute('aria-expanded', 'false'); }
+  function renderPop() {
+    const q = gs.value.trim();
+    gsHits = G ? searchHits(q) : [];
+    gsActive = Math.min(gsActive, Math.max(0, gsHits.length - 1));
+    if (q.length < 2) return closePop();
+    pop.innerHTML = (gsHits.length ? gsHits.map((h, i) => h.item
+      ? `<div class="hit${i === gsActive ? ' on' : ''}" role="option" aria-selected="${i === gsActive}" data-hit="${i}">${itemHtml(h.item)}<span>${P[h.item] ? money(ahMin(h.item)) : U[h.item] ? '<span class="muted">sold out</span>' : '<span class="muted">not listed</span>'}</span></div>`
+      : `<div class="hit${i === gsActive ? ' on' : ''}" role="option" aria-selected="${i === gsActive}" data-hit="${i}"><span class="rname"><span class="tag">Recipe</span> ${esc(h.recipe.n)}</span><span class="muted">${esc(G.profs[h.recipe.p])}</span></div>`).join('')
+      : '<p class="none">No item or recipe has that in its name.</p>')
+      + `<div class="hit all" data-hit="all"><span>Show everything matching “${esc(q)}” on the Market</span><kbd>${gsHits.length ? 'Shift ↵' : '↵'}</kbd></div>`;
+    pop.hidden = false;
+    gs.setAttribute('aria-expanded', 'true');
+  }
+  function openHit(i) {
+    const h = i === 'all' ? null : gsHits[i], q = gs.value;
+    closePop(); hideTip(); gs.blur();
+    if (h && h.item) { gs.value = ''; return go('item/' + h.item); }
+    if (h && h.recipe) { gs.value = ''; return openRecipe(h.recipe.s); }
+    state.mq = q; state.onlyDeals = false; state.open = null; state.limit = PAGE;
+    gs.value = '';
     if (state.tool === 'market') render(); else go('market');
+  }
+  gs.addEventListener('input', () => { gsActive = 0; renderPop(); });
+  gs.addEventListener('focus', () => { if (gs.value.trim().length >= 2) renderPop(); });
+  gs.addEventListener('blur', () => setTimeout(closePop, 150));
+  gs.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { gs.value = ''; closePop(); gs.blur(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!gsHits.length) return;
+      gsActive = (gsActive + (e.key === 'ArrowDown' ? 1 : gsHits.length - 1)) % gsHits.length;
+      renderPop();
+    } else if (e.key === 'Enter' && gs.value.trim()) { e.preventDefault(); openHit(e.shiftKey || !gsHits.length ? 'all' : gsActive); }
   });
-  gs.addEventListener('keydown', e => { if (e.key === 'Escape') { gs.value = ''; gs.blur(); } });
+  pop.addEventListener('mousedown', e => {
+    const b = e.target.closest('[data-hit]');
+    if (!b) return;
+    e.preventDefault();
+    openHit(b.dataset.hit === 'all' ? 'all' : +b.dataset.hit);
+  });
+
+  // ---------- item tooltips ----------
+  const tip = $('#tip');
+  const canHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  let tipFor = null;
+  function hideTip() { tip.hidden = true; tipFor = null; }
+  function tipHtml(id) {
+    const it = info(id);
+    if (!it) return '';
+    const r = P[id], u = U[id], line = (k, v) => `<div class="tl"><span>${k}</span><b>${v}</b></div>`;
+    const rows = [];
+    if (r) {
+      rows.push(line('Lowest', money(r[0])), line('Usual', money(r[4] || r[1])), line('For sale', num(r[2])));
+      if (r[5] >= 0) rows.push(line('Sold / day', fmtSold(r[5])));
+    } else if (u) rows.push(line('Sold out, usually', money(u[0])));
+    else if (PT) rows.push('<div class="tl"><span>Not on this auction house</span></div>');
+    if (G.vendor[id] != null) rows.push(line('Vendor sells it for', money(G.vendor[id])));
+    const made = (byOut.get(+id) || []).find(x => !x.cd);
+    if (made) {
+      const rc = recipeCost(made, new Set([+id]));
+      if (rc.cost != null) rows.push(line(`${esc(G.profs[made.p])} makes it for`, money(rc.cost / made.q)));
+    }
+    if (it[3]) rows.push(line('Vendor pays', money(it[3])));
+    const fv = favorBy.get(+id);
+    if (fv) rows.push(line("Merchant's Favor", num(fv[4])));
+    const meta = itemMeta(id);
+    return `<div class="tn q${it[2]}">${esc(it[0])}</div>${meta.length ? `<div class="tm">${meta.join(' · ')}</div>` : ''}${rows.join('')}`;
+  }
+  if (canHover) {
+    document.addEventListener('mouseover', e => {
+      const el = e.target.closest ? e.target.closest('[data-tip]') : null;
+      if (!el || !G) { if (tipFor) hideTip(); return; }
+      if (el === tipFor) return;
+      const html = tipHtml(+el.dataset.tip);
+      if (!html) return hideTip();
+      tipFor = el;
+      tip.innerHTML = html;
+      tip.hidden = false;
+      const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+      const top = r.bottom + 8 + h > window.innerHeight ? Math.max(8, r.top - h - 8) : r.bottom + 8;
+      tip.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 12)) + 'px';
+      tip.style.top = top + 'px';
+    });
+    window.addEventListener('scroll', hideTip, { passive: true });
+  }
   window.addEventListener('hashchange', () => route());
   document.addEventListener('keydown', e => {
     if (e.target.matches('input, select, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
     const i = +e.key;
     if (i >= 1 && i <= TOOLS.length) go(TOOLS[i - 1]);
+    else if (e.key === 'h') go('home');
     else if (e.key === '/') { e.preventDefault(); ($('#q') || gs).focus(); }
   });
 

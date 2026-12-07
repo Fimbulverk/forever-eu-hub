@@ -28,7 +28,10 @@
     }
     if (!learn.ri) return null;
     const ways = [];
-    if (!opts.skipVendor && learn.v && learn.v.some(v => both(v[1])) && learn.rp) ways.push({ cost: learn.rp, kind: 'vendor' });
+    if (learn.fv) {
+      // sold for Merchant's Favor: only when asked for, priced at what the Favor costs to earn
+      if (opts.useFavor && learn.v && learn.v.some(v => both(v[1]))) ways.push({ cost: learn.fv * (opts.favorValue || 0), kind: 'favor', favor: learn.fv });
+    } else if (!opts.skipVendor && learn.v && learn.v.some(v => both(v[1])) && learn.rp) ways.push({ cost: learn.rp, kind: 'vendor' });
     const ah = price.ahMin(learn.ri);
     if (ah != null) ways.push({ cost: ah, kind: 'ah' });
     ways.sort((a, b) => a.cost - b.cost);
