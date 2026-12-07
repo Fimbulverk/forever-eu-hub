@@ -19,7 +19,7 @@ Site output (site/data/):
 State (STATE_DIR, kept between runs in the Actions cache, backed up daily to the data branch):
   snap/<house>.json.gz   the previous scan's listings, to see what sold
   hist/<house>.json.gz   daily history, 60 days
-  names.json             names of items the game client hides, from the item API
+  names2.json            names of items the game client hides, from the item API (Forever, then Classic Era)
   alerts.json            which watchlist alerts are currently active
 """
 import base64
@@ -38,6 +38,7 @@ REGION = "eu"
 HOST = f"https://{REGION}.api.blizzard.com"
 NS = f"dynamic-forever-{REGION}"
 NS_STATIC = f"static-forever-{REGION}"
+NS_CLASSIC = f"static-classic1x-{REGION}"   # Classic Era: names the Forever namespace hides
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = os.path.join(ROOT, "site", "data")
 STATE = os.environ.get("STATE_DIR") or os.path.join(ROOT, "state")
@@ -243,13 +244,17 @@ def export_history(hist):
 def item_table(tok, seen):
     """Names, icons and levels for every item seen on an auction house."""
     db = read_json(os.path.join(ROOT, "data", "itemdb.json"), {})
-    names_path = os.path.join(STATE, "names.json")
+    names_path = os.path.join(STATE, "names2.json")
     cache = read_json(names_path, {})
     need = [i for i in seen if not (db.get(str(i)) or [""])[0] and str(i) not in cache][:6000]
 
     def lookup(i):
+        d = None
         try:
-            d, _ = get(tok, f"/data/wow/item/{i}", NS_STATIC, tries=2, extra="&locale=en_GB")
+            for ns in (NS_STATIC, NS_CLASSIC):
+                d, _ = get(tok, f"/data/wow/item/{i}", ns, tries=2, extra="&locale=en_GB")
+                if d:
+                    break
         except RuntimeError:
             return i, None
         if not d:

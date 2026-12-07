@@ -57,7 +57,7 @@ jobs:
         run: |
           tmp=$(mktemp -d)
           cp -r state/hist "$tmp"/
-          cp state/names.json state/alerts.json "$tmp"/ 2>/dev/null || true
+          cp state/names2.json state/alerts.json "$tmp"/ 2>/dev/null || true
           cd "$tmp"
           git init -q -b data
           git config user.name "github-actions[bot]"
