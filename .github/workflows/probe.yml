@@ -1,4 +1,4 @@
-name: Probe character API
+name: Probe API
 on:
   workflow_dispatch:
 permissions:
@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: python3 tools/probe_profile.py
+      - run: python3 tools/probe_items.py
         env:
           BLIZZARD_CLIENT_ID: ${{ secrets.BLIZZARD_CLIENT_ID }}
           BLIZZARD_CLIENT_SECRET: ${{ secrets.BLIZZARD_CLIENT_SECRET }}
