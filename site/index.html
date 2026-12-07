@@ -1,1 +1,43 @@
-<!doctype html><meta charset="utf-8"><title>Forever EU</title><p>Setting up.</p>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forever EU Hub: auction house tools for WoW Forever EU</title>
+<meta name="description" content="Crafting costs, Waylaid Crates, Craftsman's Writs and raid consumable costs for WoW Forever EU, from hourly auction house data.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>Forever EU Hub</h1>
+    <p>Auction house tools for WoW Forever, EU region</p>
+  </div>
+  <div class="pickers">
+    <label class="field"><span>Realm</span>
+      <select id="realm" aria-label="Realm"></select>
+    </label>
+    <div class="seg" id="faction" role="radiogroup" aria-label="Auction house"></div>
+    <div class="scan" id="scan" aria-live="polite">Loading prices…</div>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs" role="tablist" aria-label="Tools">
+  <button role="tab" data-tool="craft"><kbd>1</kbd>Crafting prices</button>
+  <button role="tab" data-tool="crates"><kbd>2</kbd>Crates &amp; Writs</button>
+  <button role="tab" data-tool="consum"><kbd>3</kbd>Raid consumables</button>
+</nav>
+
+<main id="main"><p class="state">Loading game data…</p></main>
+
+<footer class="foot">
+  <p>Prices come from Blizzard's Game Data API and refresh about once an hour. "Market" is the average price of the cheapest 15% of the quantity on sale. Crafting costs use the cheaper of buying or crafting each material. Sale profit assumes a 5% auction house cut.</p>
+  <p>A community project, not affiliated with or endorsed by Blizzard Entertainment. World of Warcraft is a trademark of Blizzard Entertainment, Inc. · <a href="https://github.com/Fimbulverk/forever-eu-hub">Source on GitHub</a></p>
+</footer>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -2,38 +2,23 @@
  "ruleset": 2,
  "realms": [
   {
-   "key": "a",
-   "name": "Realm group A"
+   "key": "b",
+   "name": "Normal"
   },
   {
-   "key": "b",
-   "name": "Realm group B"
+   "key": "a",
+   "name": "PvP"
   },
   {
    "key": "c",
-   "name": "Realm group C"
+   "name": "Roleplay (unconfirmed)"
   },
   {
    "key": "d",
-   "name": "Realm group D"
+   "name": "Roleplay PvP (unconfirmed)"
   }
  ],
  "houses": [
-  {
-   "id": 110,
-   "realm": "a",
-   "faction": "Alliance"
-  },
-  {
-   "id": 113,
-   "realm": "a",
-   "faction": "Horde"
-  },
-  {
-   "id": 116,
-   "realm": "a",
-   "faction": "Blackwater"
-  },
   {
    "id": 111,
    "realm": "b",
@@ -47,6 +32,21 @@
   {
    "id": 117,
    "realm": "b",
+   "faction": "Blackwater"
+  },
+  {
+   "id": 110,
+   "realm": "a",
+   "faction": "Alliance"
+  },
+  {
+   "id": 113,
+   "realm": "a",
+   "faction": "Horde"
+  },
+  {
+   "id": 116,
+   "realm": "a",
    "faction": "Blackwater"
   },
   {

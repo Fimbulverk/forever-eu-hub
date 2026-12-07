@@ -1,2 +1,27 @@
-# forever-eu-hub
-Community price tools for WoW Forever EU: crafting costs, crates and writs, raid consumables
+# Forever EU Hub
+
+Auction house tools for World of Warcraft: Forever, EU region.
+Live site: https://fimbulverk.github.io/forever-eu-hub/
+
+- **Crafting prices:** craft cost against the auction house price for every recipe, with a shopping list.
+- **Crates & Writs:** the cheapest fill for each Waylaid Crate, cost per Merchant's Favor, and cost per reputation for each Craftsman's Writ.
+- **Raid consumables:** what a raid night costs at today's prices.
+
+## How it works
+
+| Part | What it does |
+| --- | --- |
+| `.github/workflows/prices.yml` | Runs every hour: fetches every EU auction house and publishes the site to GitHub Pages. |
+| `scripts/fetch_prices.py` | Reads Blizzard's Game Data API (`dynamic-forever-eu`, `/data/wow/ruleset/{id}/auctions/{house}` and `/commodities`) and writes one small price file per house. |
+| `scripts/build_gamedata.py` | Builds `site/data/gamedata.json` (recipes, item names, icons) from the game's client tables on wago.tools. Run it after a game patch. |
+| `data/` | Auction house list, crates, writs, vendor prices and the consumables list. |
+| `site/` | The static site (plain HTML, CSS and JavaScript, no build step). |
+
+Auction houses (EU): Normal 111 / 114 / 117, PvP 110 / 113 / 116 (Alliance / Horde / Blackwater).
+The two smaller groups (119-121 and 123-125) are the roleplay rulesets; which is which is not confirmed.
+
+## Setup
+
+Two repository secrets are needed: `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET`, from a client created at https://develop.battle.net.
+
+A community project, not affiliated with or endorsed by Blizzard Entertainment.
