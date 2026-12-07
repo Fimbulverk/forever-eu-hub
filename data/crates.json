@@ -667,9 +667,7 @@
 ],
 "sure": [
 true,
-true,
-true,
-false
+true
 ]
 },
 "Apprentice": {
@@ -683,9 +681,7 @@ false
 ],
 "sure": [
 true,
-true,
-false,
-false
+true
 ]
 },
 "Artisan": {
@@ -698,10 +694,8 @@ false
 2000
 ],
 "sure": [
-false,
-false,
-false,
-false
+true,
+true
 ]
 },
 "Journeyman": {
@@ -715,10 +709,9 @@ false
 ],
 "sure": [
 true,
-true,
-false,
-false
+true
 ]
 }
-}
+},
+"note": "Favor per crate: its tier's amount for a white crate, double for a green one (the quest rewards on Wowhead, as used by Naowh Forever and Forever Profiteer). The coins are what players reported and are approximate."
 }

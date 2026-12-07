@@ -47,6 +47,7 @@ STATE = os.environ.get("STATE_DIR") or os.path.join(ROOT, "state")
 HOUSES = json.load(open(os.path.join(ROOT, "data", "houses.json"), encoding="utf-8"))
 MARKET_SHARE = 0.15
 DEAL_AT = 0.70
+UNLISTED_DAYS = 14        # an item not listed now keeps its usual price for this many days
 KEEP_DAYS = 60
 SHOW_DAYS = 30
 MAX_GAP = 3 * 3600
@@ -223,7 +224,23 @@ def summarise(listings, hist):
                 cost += price * q
             if units and units <= total * 0.4:
                 deals[item] = [units, cost]
-    return prices, deals
+    # sold out right now: what it usually went for the last times it was listed, and how many days ago that was
+    usual = {}
+    acc = hist["today"].get("acc", {})
+    for key, arr in hist["m"].items():
+        if int(key) in listings:
+            continue
+        if acc.get(key) and acc[key][1]:
+            usual[key] = [round(acc[key][0] / acc[key][1]), 0]
+            continue
+        back = [(days - n, v) for n, v in enumerate(arr) if v and days - n <= UNLISTED_DAYS]
+        if back:
+            last = sorted(back)[:7]
+            usual[key] = [round(sum(v for _, v in last) / len(last)), last[0][0]]
+    for key, a in acc.items():
+        if int(key) not in listings and key not in usual and a[1]:
+            usual[key] = [round(a[0] / a[1]), 0]
+    return prices, deals, usual
 
 
 def export_history(hist):
@@ -384,17 +401,18 @@ def main():
             write_json(snap_path, {"ts": ts, "l": snap})
             open(os.path.join(STATE, "changed"), "w").close()
             note = f"{sum(sold.values())} units left since the last scan" if covered else "no earlier scan to compare"
-        prices, deals = summarise(listings, hist)
-        write_json(os.path.join(SITE, "prices", f"{hid}.json"), {"t": ts, "p": prices, "d": deals})
+        prices, deals, usual = summarise(listings, hist)
+        write_json(os.path.join(SITE, "prices", f"{hid}.json"), {"t": ts, "p": prices, "d": deals, "u": usual})
         write_json(os.path.join(SITE, "hist", f"{hid}.json"), export_history(hist))
         all_prices[hid] = prices
         seen.update(listings)
+        seen.update(int(k) for k in usual)
         index.append({**h, "t": ts, "items": len(prices), "listings": len(snap), "days": len(hist["days"])})
         print(f"house {hid} {h['realm']} {h['faction']}: {len(snap)} listings, {len(prices)} items, {len(deals)} deals, "
               f"scanned {time.strftime('%Y-%m-%d %H:%M', time.gmtime(ts))} UTC, {note}")
     if not index:
         sys.exit("no house could be fetched")
-    write_json(os.path.join(SITE, "prices", "houses.json"), {"fetched": int(time.time()), "realms": HOUSES["realms"], "houses": index})
+    write_json(os.path.join(SITE, "prices", "houses.json"), {"fetched": int(time.time()), "realms": HOUSES["realms"], "cut": HOUSES.get("cut", {}), "houses": index})
     items = item_table(tok, seen)
     write_json(os.path.join(SITE, "items.json"), items)
     item_effects(tok)

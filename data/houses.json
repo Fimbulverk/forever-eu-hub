@@ -11,13 +11,11 @@
   },
   {
    "key": "c",
-   "name": "RP",
-   "unsure": true
+   "name": "RP"
   },
   {
    "key": "d",
-   "name": "RP-PvP",
-   "unsure": true
+   "name": "RP-PvP"
   }
  ],
  "houses": [
@@ -81,5 +79,11 @@
    "realm": "d",
    "faction": "Blackwater"
   }
- ]
+ ],
+ "cut": {
+  "Alliance": 0.05,
+  "Horde": 0.05,
+  "Blackwater": 0.15
+ },
+ "source": "House ids per ruleset: Normal proven by matching 7,240 prices to an in-game scan; PvP, RP and RP-PvP as listed by Erorus on Blizzard's API forum (2026-11-26). Cut: 5% at the faction houses, 15% at Blackwater."
 }

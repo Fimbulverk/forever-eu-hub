@@ -44,12 +44,24 @@ def load_tables(csv_dir):
     return build, {t: list(csv.DictReader(io.StringIO(read(t)))) for t in TABLES}
 
 
+def newer_build():
+    """The newest WoW Forever build on wago.tools when the site's game data is from an older one, else None."""
+    builds = json.loads(http("https://wago.tools/api/builds"))["wowf"]
+    latest = sorted(builds, key=lambda b: b["created_at"])[-1]["version"]
+    have = json.load(open(OUT, encoding="utf-8")).get("build") if os.path.exists(OUT) else None
+    print(f"game data is from build {have}; newest build is {latest}")
+    return latest if latest != have else None
+
+
 def main():
-    build, T = load_tables(sys.argv[1] if len(sys.argv) > 1 else None)
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if "--if-new" in sys.argv and not newer_build() and "--force" not in sys.argv:
+        return
+    build, T = load_tables(args[0] if args else None)
     names = {int(r["ID"]): r["Display_lang"] for r in T["ItemSparse"]}
     sparse = {int(r["ID"]): r for r in T["ItemSparse"]}
     icons = {int(r["ID"]): int(r["IconFileDataID"] or 0) for r in T["Item"]}
-    # every item the client knows, for naming auction house items: [name, icon, quality, sell, ilvl, class, equippable]
+    # every item the client knows, for naming auction house items: [name, icon, quality, sell, ilvl, class, equippable, required level, slot]
     itemdb = {}
     for r in T["Item"]:
         i = int(r["ID"])
@@ -61,7 +73,14 @@ def main():
             int(sp["ItemLevel"]) if sp else 0, int(r["ClassID"] or 0), 1 if equip else 0,
             int(sp["RequiredLevel"]) if sp else 0, int(r["InventoryType"] or 0),
         ]
-    json.dump(itemdb, open(os.path.join(STATIC, "itemdb.json"), "w", encoding="utf-8"), separators=(",", ":"), ensure_ascii=False)
+    # items the client ships without a name: what this PC's game cache has been sent (scripts/read_dbcache.py)
+    hidden_path = os.path.join(STATIC, "hidden_items.json")
+    hidden = json.load(open(hidden_path, encoding="utf-8")) if os.path.exists(hidden_path) else {}
+    for k, (name, quality, sell, ilvl, req, inv, *_) in hidden.items():
+        row = itemdb.get(int(k))
+        if row and not row[0]:
+            row[0], row[2], row[3], row[4], row[7] = name, quality, sell, ilvl, req
+            names[int(k)] = name
     spell_names = {int(r["ID"]): r["Name_lang"] for r in T["SpellName"]}
     reagents = {}
     for r in T["SpellReagents"]:
@@ -124,6 +143,18 @@ def main():
     for rec in learn["recipes"].values():
         if rec.get("ri"):
             used.add(rec["ri"])
+    # recipes the trade camps sell for Merchant's Favor: the game's gold price on them is not what they cost
+    favor = load("favor.json", {"rows": [], "other": []})
+    fav_by_item = {r[0]: r for r in favor["rows"]}
+    for rec in learn["recipes"].values():
+        fr = fav_by_item.get(rec.get("ri"))
+        if fr:
+            rec["fv"], rec["fr"], rec["ft"] = fr[4], fr[5], fr[6]
+            rec.pop("rp", None)
+    for r in favor["rows"] + favor["other"]:
+        used.add(r[0])
+        if not names.get(r[0]):
+            names[r[0]] = r[1]
     for pr in learn["profs"].values():
         used.update(k["item"] for k in pr["ranks"] if k.get("item"))
     for cid, cname, *_ in consumables["catalog"]:
@@ -141,9 +172,12 @@ def main():
     out = {
         "build": build, "profs": PROFS, "items": items, "recipes": recipes, "vendor": vendor,
         "crates": crates, "writs": writs, "consumables": consumables, "disenchant": load("disenchant.json", {}),
-        "learn": learn,
+        "learn": learn, "favor": favor,
     }
+    if len(recipes) < 2000 or len(items) < 4000 or sum(1 for v in itemdb.values() if v[0]) < 15000:
+        sys.exit(f"build {build} gave {len(recipes)} recipes and {len(items)} items: that looks broken, keeping the old data")
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    json.dump(itemdb, open(os.path.join(STATIC, "itemdb.json"), "w", encoding="utf-8"), separators=(",", ":"), ensure_ascii=False)
     json.dump(out, open(OUT, "w", encoding="utf-8"), separators=(",", ":"), ensure_ascii=False)
     print(f"build {build}: {len(recipes)} recipes, {len(items)} items, {os.path.getsize(OUT)//1024} KB")
     by = {}

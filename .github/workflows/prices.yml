@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: "7,37 * * * *"
   workflow_dispatch:
+    inputs:
+      rebuild:
+        description: Rebuild the game data from wago.tools now
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ["site/**", "scripts/**", "data/**", ".github/workflows/prices.yml"]
@@ -43,6 +48,28 @@ jobs:
             fi
           fi
           rm -f state/changed state/backup_needed
+      - name: Rebuild the game data when a new game build is out (checked once a day)
+        continue-on-error: true
+        env:
+          FORCE: ${{ inputs.rebuild }}
+        run: |
+          if [ "$(date -u +%H)" != "04" ] && [ "$FORCE" != "true" ]; then exit 0; fi
+          flags="--if-new"
+          if [ "$FORCE" = "true" ]; then flags="--if-new --force"; fi
+          if python scripts/build_gamedata.py $flags; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add site/data/gamedata.json data/itemdb.json
+            if git diff --cached --quiet; then
+              echo "game data unchanged"
+            else
+              git commit -q -m "Game data for build $(python -c "import json;print(json.load(open('site/data/gamedata.json'))['build'])")"
+              git push -q || echo "could not push the new game data; this run still publishes it"
+            fi
+          else
+            git checkout -- site/data/gamedata.json data/itemdb.json
+            echo "::warning::game data rebuild failed; keeping the committed data"
+          fi
       - name: Fetch EU auction houses
         run: python scripts/fetch_prices.py
         env:
