@@ -1,7 +1,7 @@
 # Forever EU Hub
 
 Auction house tools for World of Warcraft: Forever, EU region.
-Live site: https://fimbulverk.github.io/forever-eu-hub/
+Live site: **https://foreverhubeu.vercel.app** (also at https://fimbulverk.github.io/forever-eu-hub/)
 
 - **Home, search and item pages:** one search for every item and recipe; each item has its own page with prices on all three houses of the realm, history, how it is made and what uses it. Hovering an item anywhere shows its prices.
 - **Profit right now:** the crafts that sell for more than their materials cost this hour, after the cut.
@@ -29,6 +29,7 @@ Every item has a daily price history and an estimate of how many sell per day.
 | `scripts/read_dbcache.py` | Reads the names and stats of items the client hides out of the game's own hotfix cache (`Cache/ADB/enUS/DBCache.bin`) into `data/hidden_items.json`. Run it now and then: the cache grows as you play. |
 | `data/` | Auction house list and cuts, crates, writs, Favor shop, the disenchant table, vendor prices, hidden item names and the consumables list. Each file says where its numbers come from. |
 | `site/` | The static site (plain HTML, CSS and JavaScript, no build step). |
+| `site/vercel.json` | Vercel serves `site/` at foreverhubeu.vercel.app and redeploys on every push. The hourly prices are not in the repository, so it fetches `/data/*` from the GitHub Pages copy that the workflow publishes. |
 
 Auction houses (EU): Normal 111 / 114 / 117, PvP 110 / 113 / 116 (Alliance / Horde / Blackwater).
 The two smaller groups (119-121 and 123-125) are the roleplay rulesets; which is which is not confirmed.
