@@ -311,7 +311,9 @@ def item_effects(tok):
     catalog = (read_json(os.path.join(ROOT, "data", "consumables.json"), {}) or {}).get("catalog", [])
     path = os.path.join(STATE, "effects.json")
     cache = read_json(path, {})
-    need = [c[0] for c in catalog if str(c[0]) not in cache]
+    today = time.strftime("%Y-%m-%d", time.gmtime())
+    old = cache if cache.get("_day") == today else {}   # hotfixes change these texts: look them all up again each day
+    need = [c[0] for c in catalog if str(c[0]) not in old]
     for i in need:
         try:
             d, _ = get(tok, f"/data/wow/item/{i}", NS_STATIC, tries=2, extra="&locale=en_GB")
@@ -319,7 +321,9 @@ def item_effects(tok):
             continue
         spells = ((d or {}).get("preview_item") or {}).get("spells") or []
         text = " ".join(sp.get("description") or "" for sp in spells).strip() or (d or {}).get("description") or ""
-        cache[str(i)] = text
+        if text or not cache.get(str(i)):   # an empty answer never wipes a text we already have
+            cache[str(i)] = text
+    cache["_day"] = today
     if need:
         write_json(path, cache)
         open(os.path.join(STATE, "changed"), "w").close()
@@ -327,7 +331,7 @@ def item_effects(tok):
         print(f"effects: looked up {len(need)}, {len(found)} with text")
         for i in found[:4]:
             print(f"  {i}: {cache[str(i)][:160]}")
-    write_json(os.path.join(SITE, "effects.json"), {k: v for k, v in cache.items() if v})
+    write_json(os.path.join(SITE, "effects.json"), {k: v for k, v in cache.items() if v and k != "_day"})
 
 
 # ---------- watchlist alerts ----------

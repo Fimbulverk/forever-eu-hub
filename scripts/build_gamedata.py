@@ -4,7 +4,7 @@ Usage: build_gamedata.py [csv_dir]
 Without csv_dir the tables for the newest Forever build are downloaded from wago.tools.
 Game facts only: recipes, reagents, item names, icons and vendor sell prices.
 """
-import csv
+import csv, time
 import io
 import json
 import os
@@ -14,7 +14,11 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "site", "data", "gamedata.json")
 STATIC = os.path.join(ROOT, "data")
-TABLES = ["SkillLineAbility", "SpellReagents", "SpellEffect", "SpellName", "ItemSparse", "Item", "SpellCooldowns"]
+TABLES = ["SkillLineAbility", "SpellReagents", "SpellEffect", "SpellName", "ItemSparse", "Item", "SpellCooldowns",
+          "ItemXItemEffect", "ItemEffect", "SpellMisc", "SpellDuration"]
+# Blizzard changes recipes, items and durations between builds with hotfixes. wago.tools applies the ones it has
+# seen when asked to, so the tables are the game as it is today, not as the build shipped.
+HOTFIXES = "&useHotfixes=true"
 PROFS = {
     171: "Alchemy", 164: "Blacksmithing", 333: "Enchanting", 202: "Engineering",
     165: "Leatherworking", 197: "Tailoring", 185: "Cooking", 129: "First Aid", 186: "Mining",
@@ -40,7 +44,7 @@ def load_tables(csv_dir):
     else:
         builds = json.loads(http("https://wago.tools/api/builds"))["wowf"]
         build = sorted(builds, key=lambda b: b["created_at"])[-1]["version"]
-        read = lambda t: http(f"https://wago.tools/db2/{t}/csv?build={build}").decode("utf-8-sig")
+        read = lambda t: http(f"https://wago.tools/db2/{t}/csv?build={build}{HOTFIXES}").decode("utf-8-sig")
     return build, {t: list(csv.DictReader(io.StringIO(read(t)))) for t in TABLES}
 
 
@@ -157,6 +161,26 @@ def main():
             names[r[0]] = r[1]
     for pr in learn["profs"].values():
         used.update(k["item"] for k in pr["ranks"] if k.get("item"))
+    # How long each elixir and flask lasts, from the game itself: the item's use spell, or the aura that spell
+    # triggers. The cheatsheet's own figure stays for anything the tables don't answer (weapon oils, stones).
+    use_spells = {}
+    effect_spell = {int(r["ID"]): int(r["SpellID"] or 0) for r in T["ItemEffect"]}
+    for r in T["ItemXItemEffect"]:
+        use_spells.setdefault(int(r["ItemID"]), []).append(effect_spell.get(int(r["ItemEffectID"]), 0))
+    duration_ms = {int(r["ID"]): int(r["Duration"] or 0) for r in T["SpellDuration"]}
+    spell_duration = {int(r["SpellID"]): duration_ms.get(int(r["DurationIndex"] or 0), 0) for r in T["SpellMisc"] if int(r.get("DifficultyID") or 0) == 0}
+    triggers = {}
+    for r in T["SpellEffect"]:
+        if int(r["EffectTriggerSpell"] or 0):
+            triggers.setdefault(int(r["SpellID"]), []).append(int(r["EffectTriggerSpell"]))
+    for row in consumables["catalog"]:
+        if row[2] not in ("elixir", "flask"):
+            continue
+        spells = [s for u in use_spells.get(row[0], []) for s in [u] + triggers.get(u, [])]
+        minutes = max((spell_duration.get(s, 0) for s in spells), default=0) // 60000
+        if minutes and minutes != row[4]:
+            print(f"  {row[1]}: lasts {minutes} min in the game (the cheatsheet said {row[4]})")
+            row[4] = minutes
     for cid, cname, *_ in consumables["catalog"]:
         used.add(cid)
         if not names.get(cid):
@@ -176,9 +200,15 @@ def main():
     }
     if len(recipes) < 2000 or len(items) < 4000 or sum(1 for v in itemdb.values() if v[0]) < 15000:
         sys.exit(f"build {build} gave {len(recipes)} recipes and {len(items)} items: that looks broken, keeping the old data")
+    # "updated" is the day the game data last changed, so a rebuild that finds nothing new writes the same file
+    old = json.load(open(OUT, encoding="utf-8")) if os.path.exists(OUT) else {}
+    was = old.pop("updated", None)
+    same = json.dumps(old, sort_keys=True) == json.dumps(json.loads(json.dumps(out)), sort_keys=True)
+    out["updated"] = was if same and was else time.strftime("%Y-%m-%d", time.gmtime())
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     json.dump(itemdb, open(os.path.join(STATIC, "itemdb.json"), "w", encoding="utf-8"), separators=(",", ":"), ensure_ascii=False)
     json.dump(out, open(OUT, "w", encoding="utf-8"), separators=(",", ":"), ensure_ascii=False)
+    print("game data " + ("unchanged since " if same else "changed, dated ") + out["updated"])
     print(f"build {build}: {len(recipes)} recipes, {len(items)} items, {os.path.getsize(OUT)//1024} KB")
     by = {}
     for r in recipes:

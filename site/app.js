@@ -10,7 +10,8 @@
     set(k, v) { try { localStorage.setItem('feh.' + k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } },
   };
   const PAGE = 100;
-  const TIERS = { 75: 'Journeyman', 125: 'Expert', 200: 'Artisan' };
+  // reputation per Craftsman's Writ since the 8 December 2026 hotfix (was 75 / 125 / 200), and the most its pouch pays
+  const TIERS = { 175: 'Journeyman', 225: 'Expert', 300: 'Artisan' };
   const TOOLS = ['market', 'professions', 'crafting', 'profit', 'recipes', 'crates', 'consumables', 'deals', 'watchlist'];
   const PAGES = ['home', 'item', ...TOOLS];
   const TITLES = { home: 'Home', item: 'Item', profit: 'Profit right now', recipes: 'Recipe collection', market: 'Market', professions: 'Professions', crafting: 'Crafting prices', crates: 'Crates & Writs', consumables: 'Raid consumables', deals: 'Deals', watchlist: 'Watchlist' };
@@ -99,6 +100,7 @@
     crafts: 1,
     withWrit: store.get('withWrit', true),
     repTarget: store.get('repTarget', 0),
+    charLevel: store.get('charLevel', 60),
     cart: store.get('cart', {}),
   };
 
@@ -281,7 +283,7 @@
     if (!PT) { el.textContent = 'Loading prices…'; return; }
     const stale = (Date.now() / 1000 - PT) / 3600 > 3;
     const when = new Date(PT * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
-    el.innerHTML = `<strong>Europe · ${esc(realmName(h.realm))} · ${esc(h.faction)}</strong> · updated ${when} UTC <span class="${stale ? 'stale' : ''}">(${ago(PT)})</span> · ${num(Object.keys(P).length)} items in ${num(h.listings)} auctions · from Blizzard`;
+    el.innerHTML = `<strong>Europe · ${esc(realmName(h.realm))} · ${esc(h.faction)}</strong> · updated ${when} UTC <span class="${stale ? 'stale' : ''}">(${ago(PT)})</span> · ${num(Object.keys(P).length)} items in ${num(h.listings)} auctions · from Blizzard${G && G.updated ? ` · <span title="Recipes, items and durations from game build ${esc(G.build)} with Blizzard's hotfixes. Checked every day.">recipes and items as of ${new Date(G.updated + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}</span>` : ''}`;
   }
   async function loadPrices() {
     const h = currentHouse();
@@ -805,14 +807,14 @@
       const itemCost = u ? u.c * w.q : null;
       const writPrice = ahMin(w.id);
       const net = itemCost == null ? null : itemCost + (state.withWrit ? (writPrice || 0) : 0);
-      return { w, u, name: w.n, rep: w.rep, itemCost, writPrice, net, perRep: net != null ? net / w.rep : null };
+      return { w, u, name: w.n, rep: w.rep, lvl: (info(w.id) || [])[7] || 0, itemCost, writPrice, net, perRep: net != null ? net / w.rep : null };
     });
   }
   function repPlan(writs) {
     const picked = [];
     let rep = 0, cost = 0;
     if (state.repTarget > 0) {
-      for (const x of writs.filter(x => x.perRep != null).sort((a, b) => a.perRep - b.perRep)) {
+      for (const x of writs.filter(x => x.perRep != null && x.lvl <= state.charLevel).sort((a, b) => a.perRep - b.perRep)) {
         if (rep >= state.repTarget) break;
         picked.push(x); rep += x.rep; cost += x.net;
       }
@@ -846,19 +848,21 @@
       const writs = sortRows(writRows(), state.sort.writs);
       body = `<div class="bar">${noCraft}${withWrit('Add the price of buying the writ on the AH')}</div>
         <div class="tablewrap"><table>
-        <thead><tr>${th('writs', 'name', 'Item to hand in')}<th>Tier</th>${th('writs', 'itemCost', 'Item cost', 1)}${th('writs', 'writPrice', 'Writ on AH', 1)}${th('writs', 'rep', 'Rep', 1)}${th('writs', 'perRep', 'Cost per rep', 1)}</tr></thead>
-        <tbody>${writs.map(x => `<tr><td class="name">${itemHtml(x.w.item, x.w.q > 1 ? x.w.q : null)}${srcTag(x.u)}</td><td>${TIERS[x.rep] || ''}</td>
+        <thead><tr>${th('writs', 'name', 'Item to hand in')}<th>Tier</th>${th('writs', 'lvl', 'Level', 1)}${th('writs', 'itemCost', 'Item cost', 1)}${th('writs', 'writPrice', 'Writ on AH', 1)}${th('writs', 'rep', 'Rep', 1)}${th('writs', 'perRep', 'Cost per rep', 1)}</tr></thead>
+        <tbody>${writs.map(x => `<tr><td class="name">${itemHtml(x.w.item, x.w.q > 1 ? x.w.q : null)}${srcTag(x.u)}</td><td>${TIERS[x.rep] || ''}</td><td class="num">${x.lvl > 1 ? x.lvl : ''}</td>
           <td class="num">${money(x.itemCost)}</td><td class="num">${money(x.writPrice)}</td><td class="num">${x.rep}</td><td class="num">${money(x.perRep)}</td></tr>`).join('')}</tbody></table></div>
-        <p class="note">Item cost is the cheaper of buying the item or crafting it. Coin rewards from writs are not counted.</p>`;
+        <p class="note">Item cost is the cheaper of buying the item or crafting it. Since the 8 December hotfix each order can be done once per character, and gives 175, 225 or 300 reputation by tier (was 75, 125, 200). "Level" is the level the writ needs. The coin pouch, up to 1g, 2g 50s or 6g by tier, is not counted.</p>`;
     } else if (state.sub === 'rep') {
       const plan = repPlan(writRows());
       const cheapFav = crateRows().filter(x => x.perFav != null).sort((a, b) => a.perFav - b.perFav)[0];
       body = `<div class="bar">
           <label class="field"><span>Reputation needed</span><input type="number" id="repTarget" min="0" max="100000" step="25" value="${state.repTarget || ''}" placeholder="e.g. 3000"></label>
+          <label class="field"><span>Your level</span><input type="number" id="charLevel" min="1" max="60" step="1" value="${state.charLevel}"></label>
           ${withWrit('Add the price of buying each writ on the AH')}
         </div>
+        <p class="callout">Two one-time quests give 7,000 reputation on their own: <b>You're Hired!</b> (3,000 reputation and 25 Favor), then <b>Special Deliveries</b> for handing in 3 writs (4,000 reputation and 30 Favor). Take them off your target if you haven't done them.</p>
         <div class="figures">
-          <div class="figure"><div class="k">Cheapest plan</div><div class="v">${state.repTarget > 0 ? (plan.picked.length ? money(plan.cost) : 'n/a') : 'Set a target'}</div><div class="s">${plan.picked.length ? `${plan.picked.length} writs for ${num(plan.rep)} rep${plan.rep < state.repTarget ? ' (not enough priced writs)' : ''}` : 'the cheapest writs first, each order once'}</div></div>
+          <div class="figure"><div class="k">Cheapest plan</div><div class="v">${state.repTarget > 0 ? (plan.picked.length ? money(plan.cost) : 'n/a') : 'Set a target'}</div><div class="s">${plan.picked.length ? `${plan.picked.length} writs for ${num(plan.rep)} rep${plan.rep < state.repTarget ? ' (not enough priced writs)' : ''}` : 'the cheapest writs first, each order once per character'}</div></div>
           <div class="figure"><div class="k">Average</div><div class="v">${plan.picked.length ? money(plan.cost / plan.rep) + ' per rep' : 'n/a'}</div><div class="s">across the plan</div></div>
           <div class="figure"><div class="k">Forged Delivery Receipt</div><div class="v">${cheapFav ? money(cheapFav.perFav * 30) + ' per 100 rep' : 'n/a'}</div><div class="s">15 Favor for 50 rep, plus an empty crate</div></div>
         </div>
@@ -920,7 +924,24 @@
     return { ...s, rd, sp: PL.spec(cz.spec), hours: czHours(), rows: PL.priced(s.lines, rd, czHours(), cz.prefs.flask, s.preset, czPrice) };
   }
   const czTitle = sp => (sp.name === 'All specs' ? sp.cls : `${sp.name} ${sp.cls}`);
-  const czEffect = id => (EFFECTS[id] || '').replace(/^(Use|Equip|Chance on hit):\s*/i, '').replace(/\s*\(\d+ (Sec|Min|Hrs?|Hour) Cooldown\)/gi, '').trim();
+  // Blizzard's item texts can lag behind a hotfix. When a text names one duration and the game data
+  // (which has the hotfix) says another, show the game's.
+  const DUR = /(\d+) ?(sec|min|hrs?|hours?)\b/gi;
+  const durMin = (n, unit) => /^s/i.test(unit) ? n / 60 : /^m/i.test(unit) ? +n : n * 60;
+  const durText = m => m % 60 ? `${m} min` : m === 60 ? '1 hour' : `${m / 60} hrs`;
+  function czEffect(id) {
+    let t = (EFFECTS[id] || '').replace(/^(Use|Equip|Chance on hit):\s*/i, '').replace(/\s*\(\d+ (Sec|Min|Hrs?|Hour) Cooldown\)/gi, '').trim();
+    const row = G && G.consumables.catalog.find(r => r[0] === +id);
+    const lasts = row && (row[2] === 'elixir' || row[2] === 'flask') ? row[4] : 0;
+    if (lasts) {
+      const found = [...t.matchAll(DUR)];
+      const mins = found.map(f => durMin(+f[1], f[2]));
+      // the buff is the longest duration in the text (a shorter one is a side effect, like Gift of Arthas's disease)
+      const k = mins.indexOf(Math.max(...mins));
+      if (found.length && !mins.includes(lasts)) t = t.slice(0, found[k].index) + durText(lasts) + t.slice(found[k].index + found[k][0].length);
+    }
+    return t;
+  }
   function czStrings(title, rows) {
     const clean = s => s.replace(/[\^"]/g, '').trim();
     const on = rows.filter(r => r.qty > 0);
@@ -1430,7 +1451,7 @@
     if ((b = el('th[data-sort]'))) {
       const [tool, key] = b.dataset.sort.split(':');
       const cur = state.sort[tool];
-      state.sort[tool] = cur[0] === key ? [key, -cur[1]] : [key, ['name', 'y', 'perRep', 'cost', 'buy', 'each', 'min', 'L', 'skill', 'fav', 'prof', 'src', 'rep'].includes(key) ? 1 : -1];
+      state.sort[tool] = cur[0] === key ? [key, -cur[1]] : [key, ['name', 'y', 'perRep', 'cost', 'buy', 'each', 'min', 'L', 'skill', 'fav', 'prof', 'src', 'rep', 'lvl'].includes(key) ? 1 : -1];
       return render();
     }
     if (state.tool === 'consumables' && czClick(t)) return;
@@ -1513,6 +1534,7 @@
     else if (t.id === 'mq') { state.mq = t.value; state.limit = PAGE; state.open = null; render(); }
     else if (t.id === 'crafts') { state.crafts = Math.min(10000, Math.max(1, +t.value || 1)); render(); }
     else if (t.id === 'repTarget') { state.repTarget = Math.max(0, +t.value || 0); store.set('repTarget', state.repTarget); render(); }
+    else if (t.id === 'charLevel') { state.charLevel = Math.min(60, Math.max(1, +t.value || 60)); store.set('charLevel', state.charLevel); render(); }
     else if (t.dataset.czQty) {
       const i = +t.dataset.czQty, c = czLoad();
       czSave(c.lines.map((l, k) => (k === i ? { ...l, qty: Math.max(0, Math.min(999, Math.round(+t.value || 0))) } : l)), c.preset, c.tier);

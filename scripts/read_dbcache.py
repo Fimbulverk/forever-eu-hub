@@ -75,7 +75,8 @@ if __name__ == "__main__":
     both = [i for i in rows if i in known]
     wrong = sum(1 for i in both if rows[i][1]["Name"] != known[i]["Display_lang"] or any(int(known[i][c]) != rows[i][1][c] for c in check))
     print(f"{len(rows)} valid rows, {bad} of another size; {len(both)} also in the client table, {wrong} of them decode differently")
-    if bad or wrong or len(both) < 100:
+    # A few known rows differ on purpose (hotfixes). A wrong layout makes nearly all of them differ.
+    if bad or len(both) < 100 or wrong > len(both) * 0.2:
         sys.exit("the layout no longer matches this build: nothing written")
     out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "hidden_items.json")
     have = json.load(open(out, encoding="utf-8")) if os.path.exists(out) else {}
